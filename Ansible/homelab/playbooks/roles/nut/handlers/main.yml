@@ -5,6 +5,12 @@
     state: restarted
   when: nut_server | bool
 
+- name: Restart NUT monitor
+  ansible.builtin.service:
+    name: nut-monitor
+    state: restarted
+  when: not nut_server | bool
+
 - name: Restart NUT driver enumerator
   ansible.builtin.service:
     name: nut-driver-enumerator

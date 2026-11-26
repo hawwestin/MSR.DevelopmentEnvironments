@@ -1,5 +1,5 @@
 ---
-- name: Configure NUT server on Malina
+- name: Configure NUT server coordination and recovery on the primary node
   hosts: malina
   become: true
   gather_facts: true

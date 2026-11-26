@@ -1,4 +1,5 @@
 ---
+#  common.yml ??? 
 - name: Verify supported platform and NUT mode
   ansible.builtin.assert:
     that:
@@ -65,12 +66,21 @@
     state: stopped
     enabled: false
 
+#  group nut need to be created and all users involved need to be added. 
+
+- name: Bootstrap restricted ansible_nut account and root-owned control wrapper
+  ansible.builtin.include_tasks: proxmox_agent.yml
+  when:
+    - not nut_server | bool
+
+# split from this to 
 - name: Check whether the NUT driver enumerator unit is installed
   ansible.builtin.stat:
     path: /lib/systemd/system/nut-driver-enumerator.service
   register: nut_driver_enumerator_unit
   when: nut_server | bool
 
+#  Server and clients
 - name: Configure NUT mode
   ansible.builtin.template:
     src: nut.conf.j2
@@ -78,7 +88,9 @@
     owner: root
     group: nut
     mode: '0640'
-  notify: Restart NUT server
+  notify: 
+    - Restart NUT server
+    - Restart NUT monitor
 
 - name: Create isolated NUT scheduler test directory
   ansible.builtin.file:
@@ -109,8 +121,11 @@
     group: nut
     mode: '0640'
   when: nut_server | bool
-  notify: Restart NUT server
+  notify: 
+    - Restart NUT server
+    - Restart NUT monitor
 
+#  Server and clients
 - name: Configure NUT scheduler hooks
   ansible.builtin.template:
     src: upssched.conf.j2
@@ -118,7 +133,11 @@
     owner: root
     group: nut
     mode: '0640'
+  notify: 
+    - Restart NUT server
+    - Restart NUT monitor
 
+#  Server and clients
 - name: Deploy NUT monitor configuration
   ansible.builtin.template:
     src: upsmon.conf.j2
@@ -126,6 +145,8 @@
     owner: root
     group: nut
     mode: '0640'
+  notify: 
+    - Restart NUT monitor
 
 - name: Deploy NUT scheduler callback
   ansible.builtin.template:
@@ -143,7 +164,9 @@
     group: nut
     mode: '0640'
   when: nut_server | bool
-  notify: Restart NUT server
+  notify: 
+    - Restart NUT server
+    - Restart NUT monitor
 
 - name: Enable and start NUT driver enumerator when available
   ansible.builtin.service:
@@ -156,7 +179,15 @@
 
 - name: Enable and start NUT server
   ansible.builtin.service:
-    name: nut-server
+    name: nut-server.service
     enabled: true
     state: started
   when: nut_server | bool
+
+# Ensure NUT monitor is enabled and running
+- name: Enable and start NUT monitor
+  ansible.builtin.systemd:
+    name: nut-monitor
+    enabled: true
+    state: started
+  when: not nut_server | bool

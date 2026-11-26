@@ -46,7 +46,9 @@ nut_test_upssched_onbatt_timer_seconds: 5
 nut_server_packages:
   - nut-server
   - nut-client
+  - rsyslog
 nut_client_packages:
   - nut-client
+  - rsyslog
 
 nut_monitor_service: nut-monitor
