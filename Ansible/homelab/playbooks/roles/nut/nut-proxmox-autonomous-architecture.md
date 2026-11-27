@@ -30,15 +30,15 @@ Dump rozmowy z ChatGPT. Not proven yet in 100%
 
 ## Playbooki uruchamiane z WSL
 Playbooki do utworzenia dla NUT 
-| Playbook | Przeznaczenie |
-|---|---|
-| `deploy-nut.yml` | Wdraża NUT Primary na Pi i Secondary na PVE |
-| `deploy-nut-runtime.yml` | Buduje/kopiuje wyłącznie mały pakiet runtime na Pi, atomowo przełącza wersję i restartuje usługę |
-| `deploy-pve-agents.yml` | Wdraża lokalny gate i ograniczony `nut-pve-control` na hostach PVE |
-| `deploy-logging.yml` | Persistent journald + rsyslog forwarding na QNAP |
-| `validate-nut.yml` | Read-only checks, parser, `upsc`, NUT event testy |
-| `audit-cluster.yml` | Read-only: Corosync, HA, Ceph, PVE resources, WOL prerequisites |
-| `set-maintenance.yml` | Jawne wyłączenie/ponowne włączenie runtime automatyki na czas prac |
+| Playbook | Przeznaczenie | state |
+|---|---|---|
+| `deploy-nut.yml` | Wdraża NUT Primary na Pi i Secondary na PVE | probably obsolete |
+| `deploy-nut-runtime.yml` | Buduje/kopiuje wyłącznie mały pakiet runtime na Pi, atomowo przełącza wersję i restartuje usługę | Work in progress |
+| `deploy-pve-agents.yml` | Wdraża lokalny gate i ograniczony `nut-pve-control` na hostach PVE | Extract to dedicated role or move to nut_sceondary. make role nut_pve_agent? |
+| `remote-syslog.yml` | Persistent journald + rsyslog forwarding na QNAP | Done, need testing |
+| `validate-nut.yml` | Read-only checks, parser, `upsc`, NUT event testy | to be done. do i need role nut_validation|
+| `audit-cluster.yml` | Read-only: Corosync, HA, Ceph, PVE resources, WOL prerequisites | it is proxmox_shutdown_preflight ?  | 
+| `set-maintenance.yml` | Jawne wyłączenie/ponowne włączenie runtime automatyki na czas prac manualnych w homelab | To be done |
 
 
 
@@ -48,8 +48,8 @@ Playbooki do utworzenia dla NUT
 roles/
   nut_primary/                 # WSL -> konfiguruje NUT Primary na Pi
   nut_secondary/               # WSL -> konfiguruje NUT Secondary na PVE
-  upssched_cmd_server/         # WSL -> instaluje handler eventów na Pi
-  upssched_cmd_client/         # WSL -> instaluje handler eventów na PVE
+  nut_upssched_cmd_server/     # WSL -> instaluje handler eventów na Pi
+  nut_upssched_cmd_client/     # WSL -> instaluje handler eventów na PVE
   nut_runtime_package/         # WSL -> wdraża wyłącznie artefakty runtime na Pi
   nut_pve_agent/               # WSL -> instaluje ograniczony wrapper/gate na PVE
   remote_syslog/               # WSL -> konfiguruje journald/rsyslog na Pi i PVE
@@ -59,7 +59,7 @@ roles/
 Role są kodem w repozytorium WSL. Nie kopiujemy katalogów `roles/` na Pi. Rola `nut_runtime_package` wybiera i instaluje tylko pliki wykonywane przez systemd na Pi.
 
 ## Co fizycznie znajduje się na Raspberry Pi Koordynator
-Do utworzenia pliki dla Raspberry. 
+Do utworzenia pliki dla Raspberry. Obecnie mam mniejszy zakres nie wersjonowanych plików. To jest opis docelowego układu ale nie wiem czy dziś będzie zrealizowany. Być może na kolejny etap. Zderzyć to z obecną rolą nut_runtime_package.
 Przykładowy układ instalacji:
 
 ```text
@@ -74,11 +74,11 @@ Przykładowy układ instalacji:
 
 Pakiet runtime zawiera wyłącznie:
 
-- `upssched-cmd-server` — krótki handler eventów NUT;
-- `nut-cluster-manager` — Python state machine;
-- `nut-ups-policy` — odczyt `upsc` i decyzje progowe;
-- `nut-pve-remote` — SSH klient ograniczonego wrappera na PVE;
-- `nut-wol` — wysłanie magic packetów do znanych MAC hostów;
+- `upssched-cmd-server` — krótki handler eventów NUT; Work in progress
+- `nut-cluster-manager` — Python state machine; TO BE DONE! 
+- `nut-ups-policy` — odczyt `upsc` i decyzje progowe; Check policy.py. 
+- `nut-pve-remote` — SSH klient ograniczonego wrappera na PVE; TO BE DONE
+- `nut-wol` — wysłanie magic packetów do znanych MAC hostów; TO BE DONE
 - pliki systemd service/timer i konfigurację runtime.
 
 Nie instalować na Pi Ansible, collections, pełnego inventory, playbooków, ról, repo Git ani Vault. Pakiet aktualizuje WSL przez `deploy-nut-runtime.yml`, z wersjonowaniem i możliwością rollbacku do poprzedniej wersji.
@@ -86,14 +86,19 @@ Nie instalować na Pi Ansible, collections, pełnego inventory, playbooków, ró
 ## Konta i klucze
 
 - WSL deployment: obecny użytkownik `ansible_mgr` i klucz `~/.ssh/id_ansible`
+  - Done
 - Pi runtime: lokalny system user `nutcoord`, tworzony przez WSL. Jego usługa systemd wykonuje koordynację i używa osobnego klucza SSH do PVE.
+  - TO BE DONE
 - PVE runtime: lokalny Linux user `ansible_nut`, tworzony przez WSL. Ma tylko SSH i `sudo -n /usr/local/sbin/nut-pve-control`; wrapper waliduje dozwolone operacje i argumenty. Nie ma `NOPASSWD: ALL`.
+  - done
 - Prywatny klucz runtime Pi -> PVE jest osobny od klucza WSL -> hosty. WSL instaluje klucz publiczny na PVE i bezpiecznie dostarcza prywatny klucz runtime na Pi. Żaden klucz prywatny nie trafia do Git.
+  - TO be done
 - Nie tworzyć `ansible_nut@pam` ani użytkownika PVE realm, jeśli nie jest potrzebny do API. To konto ma być zwykłym lokalnym użytkownikiem Linux.
+  - not to do.
 
 
 ## Dynamiczne odkrywanie gości — bez VMID w konfiguracji
-
+To wymaga prowadzenia manifestów pamięci stanu przed rozpoczęciem wyłączania homelaba. 
 Koordynator pobiera przy każdej transakcji bieżący zestaw zasobów, np. poprzez:
 
 ```bash
