@@ -1,0 +1,22 @@
+---
+- name: Install rsyslog
+  ansible.builtin.apt:
+    name: rsyslog
+    state: present
+    update_cache: true
+- name: Forward logs to QNAP via TCP
+  ansible.builtin.template:
+    src: forward.conf.j2
+    dest: /etc/rsyslog.d/60-qnap-forward.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rsyslog
+- name: Enable persistent journal
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/10-persistent.conf
+    content: "[Journal]\nStorage=persistent\nSystemMaxUse=500M\nMaxRetentionSec=30day\n"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald

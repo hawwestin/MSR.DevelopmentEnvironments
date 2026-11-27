@@ -1,0 +1,2 @@
+# Remote forwarding must not be required for local operation.
+*.* action(type="omfwd" target="{{ qnap_syslog_host }}" port="{{ qnap_syslog_port }}" protocol="tcp" action.resumeRetryCount="-1" queue.type="LinkedList" queue.size="10000" queue.saveOnShutdown="on")
