@@ -1,0 +1,34 @@
+---
+- name: Install NUT client
+  ansible.builtin.apt:
+    name: [nut, nut-client]
+    state: present
+    update_cache: true
+- name: Configure netclient
+  ansible.builtin.copy:
+    content: "MODE=netclient\n"
+    dest: /etc/nut/nut.conf
+    owner: root
+    group: nut
+    mode: "0640"
+- name: Monitor configuration
+  ansible.builtin.template:
+    src: upsmon.conf.j2
+    dest: /etc/nut/upsmon.conf
+    owner: root
+    group: nut
+    mode: "0640"
+  notify: Restart NUT monitor
+- name: Scheduler config
+  ansible.builtin.template:
+    src: upssched.conf.j2
+    dest: /etc/nut/upssched.conf
+    owner: root
+    group: nut
+    mode: "0640"
+  notify: Restart NUT monitor
+- name: Enable monitor
+  ansible.builtin.systemd:
+    name: nut-monitor
+    enabled: true
+    state: started

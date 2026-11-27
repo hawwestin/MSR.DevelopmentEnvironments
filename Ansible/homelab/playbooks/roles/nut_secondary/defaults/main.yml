@@ -1,0 +1,2 @@
+---
+nut_secondary_shutdown_command: /usr/local/sbin/nut-pve-control shutdown-local

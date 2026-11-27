@@ -1,0 +1,30 @@
+---
+# TODO verify this generated content and usage of all params. 
+# I need a hybrid of this ... move from vars.yml to here if this will be auto discovered.
+nut_ups_name: cyberpower
+nut_ups_host: 192.168.50.20
+nut_monitor_user: upsmon
+nut_monitor_password: "{{ vault_nut_monitor_password }}"
+nut_primary_user: upsmon
+nut_primary_password: "{{ vault_nut_primary_password }}"
+nut_runtime_enabled: false
+nut_runtime_dry_run: true
+nut_runtime_config:
+  ups_name: cyberpower
+  ups_host: 127.0.0.1
+  dry_run: true
+  enabled: false
+  min_restore_charge_percent: 50
+  ol_stable_seconds: 120
+  runtime_reserve_seconds: 240
+  host_boot_timeout_seconds: 180
+  cluster_stable_seconds: 120
+  retry_interval_seconds: 15
+  qnap_syslog_host: 192.168.50.247
+  qnap_syslog_port: 514
+  wol_broadcast: 192.168.50.255
+  wol_port: 9
+  nodes:
+    - {name: opti3050, ip: 192.168.50.7, mac: REPLACE, shutdown_rank: 1}
+    - {name: opti3040, ip: 192.168.50.6, mac: REPLACE, shutdown_rank: 2}
+    - {name: pve2, ip: 192.168.50.5, mac: REPLACE, shutdown_rank: 3}

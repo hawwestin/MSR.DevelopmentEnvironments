@@ -1,0 +1,8 @@
+---
+nut_usb_driver: usbhid-ups
+nut_usb_port: auto
+nut_usb_vendorid: "0764"
+nut_usb_productid: "0501"
+nut_primary_listen_address: 192.168.50.20
+nut_primary_allowed_network: 192.168.50.0/24
+nut_primary_shutdown_command: /sbin/shutdown -h now
