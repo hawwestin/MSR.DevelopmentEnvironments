@@ -35,7 +35,7 @@ for model in "${models_4gb[@]}"; do
 done
 
 # Create a local model with 2GB VRAM limit
-docker compose exec -T ollama ollama create qwen-2gb-dev -f /ModelFile
+docker compose exec -T ollama ollama create qwen-coder-autocomplete -f /ModelFile
 
 # List all models in Ollama
 docker compose exec -T ollama ollama list

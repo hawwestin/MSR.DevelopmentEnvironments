@@ -13,7 +13,7 @@ model_list:
       supports_function_calling: true
 
   # ==========================================
-  # CODING - Continue
+  # CODING - ??? 
   # ==========================================
   - model_name: local-coding
     litellm_params:
@@ -22,11 +22,11 @@ model_list:
       keep_alive: 5m
 
   # ==========================================
-  # AUTOCOMPLETE - Continue
+  # AUTOCOMPLETE - Ollama code completion
   # ==========================================
   - model_name: local-autocomplete
     litellm_params:
-      model: ollama_chat/qwen2.5-coder:1.5b
+      model: ollama_chat/qwen-coder-autocomplete:latest
       api_base: http://ollama:11434
       keep_alive: 5m
 
