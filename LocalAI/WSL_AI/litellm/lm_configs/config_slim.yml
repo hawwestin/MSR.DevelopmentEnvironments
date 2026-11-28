@@ -44,7 +44,7 @@ model_list:
   # ==========================================
   - model_name: local-nomic-embed-text
     litellm_params:
-      model: ollama/nomic-embed-text:latest
+      model: ollama/nomic-embed-text-v2-moe:latest 
       api_base: http://ollama:11434
 
 general_settings:
