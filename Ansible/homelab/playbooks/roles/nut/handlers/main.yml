@@ -1,15 +1,14 @@
 ---
 - name: Restart NUT server
   ansible.builtin.service:
-    name: nut-server
+    name: "{{ nut_server_service }}"
     state: restarted
   when: nut_server | bool
 
 - name: Restart NUT monitor
   ansible.builtin.service:
-    name: nut-monitor
+    name: "{{ nut_monitor_service }}"
     state: restarted
-  when: not nut_server | bool
 
 - name: Restart NUT driver enumerator
   ansible.builtin.service:

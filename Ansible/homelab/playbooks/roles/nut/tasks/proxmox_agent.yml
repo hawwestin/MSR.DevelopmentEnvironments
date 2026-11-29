@@ -5,7 +5,6 @@
     owner: root
     group: root
     mode: "0750"
-  tags: [bootstrap_preflight]
   when: not nut_server | bool
 
 - name: Ensure ansible_nut user exists (SSH key is managed by the existing provisioning automation)
@@ -14,7 +13,6 @@
     shell: /bin/bash
     create_home: true
     password_lock: true
-  tags: [bootstrap_preflight]
   when: not nut_server | bool
 
 #  Already done by bootstrap. 

@@ -1,0 +1,53 @@
+---
+#  preflight tests
+- name: Verify supported platform and NUT mode
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == 'Debian'
+      - nut_mode in ['netserver', 'netclient']
+      - (nut_server | bool) == (nut_mode == 'netserver')
+    fail_msg: >-
+      The NUT role currently supports Debian-family hosts and requires
+      nut_server to match nut_mode.
+
+- name: Check whether the NUT monitor unit is already installed
+  ansible.builtin.stat:
+    path: /lib/systemd/system/nut-monitor.service
+  register: nut_monitor_unit
+
+- name: Check whether the local NUT server unit is installed
+  ansible.builtin.stat:
+    path: /lib/systemd/system/nut-server.service
+  register: nut_local_server_unit
+  when: not nut_server | bool
+
+- name: Check whether the local NUT driver enumerator unit is installed
+  ansible.builtin.stat:
+    path: /lib/systemd/system/nut-driver-enumerator.service
+  register: nut_local_driver_unit
+  when: not nut_server | bool
+
+- name: Stop and disable an existing NUT monitor before package changes
+  ansible.builtin.service:
+    name: "{{ nut_monitor_service }}"
+    state: stopped
+    enabled: false
+  when: nut_monitor_unit.stat.exists
+
+- name: Stop and disable a local NUT server on clients
+  ansible.builtin.service:
+    name: "{{ nut_server_service }}"
+    state: stopped
+    enabled: false
+  when:
+    - not nut_server | bool
+    - nut_local_server_unit.stat.exists
+
+- name: Stop and disable a local NUT driver on clients
+  ansible.builtin.service:
+    name: nut-driver-enumerator
+    state: stopped
+    enabled: false
+  when:
+    - not nut_server | bool
+    - nut_local_driver_unit.stat.exists

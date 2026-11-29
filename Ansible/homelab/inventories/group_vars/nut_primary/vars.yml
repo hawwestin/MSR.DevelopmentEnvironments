@@ -1,0 +1,7 @@
+# TODO move here other values for nut primaty from nut role and ALL. 
+nut_mode: netserver
+nut_RUN_AS_USER: ansible_nut
+nut_monitor_shutdownexit: "yes"
+
+nut_monitor_hostsync_seconds: 180
+nut_monitor_hostsync_primary_seconds: 180

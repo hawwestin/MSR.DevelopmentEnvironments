@@ -1,5 +1,5 @@
 #!/bin/sh
-
+# Managed by Ansible
 # The scheduler must not treat the UPS LOWBATT flag as authoritative on its own.
 # Shutdown is only allowed after verifying that the system is actually on battery
 # and that the runtime/load thresholds indicate a real deficit.

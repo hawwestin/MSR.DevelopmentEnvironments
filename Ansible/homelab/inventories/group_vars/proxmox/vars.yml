@@ -15,3 +15,7 @@ ansible_nut_keys:
   - "{{ lookup('file', '~/.ssh/id_ansible_nut.pub') }}" 
 oldansible_nut_keys:
   - "{{ lookup('file', '~/.ssh/id_ansible.pub') }}" 
+
+# NUT 2.8.1 Debian package docs include this option; validate parser on each node.
+nut_monitor_shutdownexit: "no"
+nut_monitor_hostsync_seconds: 30

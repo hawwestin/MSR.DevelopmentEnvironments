@@ -1,3 +1,4 @@
+# Managed by Ansible. Contains credentials; keep root:ansible_nut 0640.
 # Network UPS Tools: example upsmon configuration
 #
 # This file contains passwords, so keep it secure.
@@ -167,7 +168,9 @@ SHUTDOWNCMD {{ (nut_test_shutdowncmd if nut_test_mode | bool else nut_monitor_sh
 # invoking SHUTDOWNCMD. It remains connected until the local shutdown procedure completes or the 
 # process is stopped.
 #
-SHUTDOWNEXIT no
+{% if nut_monitor_shutdownexit is defined %}
+SHUTDOWNEXIT {{ nut_monitor_shutdownexit }}
+{% endif %}
 
 # --------------------------------------------------------------------------
 # NOTIFYCMD <command>
@@ -233,7 +236,7 @@ POLLFREQALERT 5
 # This "wait for FSD" is done to avoid races where the status changes
 # to critical and back between polls by the primary.
 
-HOSTSYNC 15
+HOSTSYNC {{ nut_monitor_hostsync_seconds }}
 
 # --------------------------------------------------------------------------
 # DEADTIME - Interval to wait before declaring a stale ups "dead"
@@ -252,7 +255,7 @@ HOSTSYNC 15
 # them quickly enough.  Rule of thumb: take the larger of the two
 # POLLFREQ values, and multiply by 3.
 
-DEADTIME 15
+DEADTIME {{ nut_monitor_deadtime_seconds }}
 
 # --------------------------------------------------------------------------
 # POWERDOWNFLAG - Flag file for forcing UPS shutdown on the primary system
@@ -371,7 +374,7 @@ NOCOMMWARNTIME 300
 # primary, the primary will give up waiting for that secondary system
 # to disconnect.
 
-FINALDELAY 5
+FINALDELAY {{ nut_monitor_finaldelay_seconds }}
 
 # --------------------------------------------------------------------------
 # CERTPATH - path to certificates (database directory or directory with CA's)

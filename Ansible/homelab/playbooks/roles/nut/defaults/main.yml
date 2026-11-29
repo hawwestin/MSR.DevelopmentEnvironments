@@ -1,7 +1,9 @@
 ---
+#  values common between Client/Secondary and Server/primary roles
 nut_server: false
 nut_mode: netclient
-nut_RUN_AS_USER: root
+# TODO test this change from root user. 
+nut_RUN_AS_USER: ansible_nut
 
 nut_server_address: 192.168.50.20
 nut_server_port: 3493
@@ -10,7 +12,7 @@ nut_ups_driver: usbhid-ups
 nut_ups_port: auto
 nut_ups_vendor_id: '0764'
 nut_ups_product_id: '0601'
-nut_ups_serial: '000000000000' # replaced by vault variable in group_vars/all/vars.yml
+nut_ups_serial: "{{ vault_nut_ups_serial }}" # replaced by vault variable in group_vars/all/vars.yml
 nut_ups_description: CPS CP900EPFCLCD # TODO replace with new description from UPS
 nut_ups_maxretry: 3
 nut_ups_sdorder: -1
@@ -19,8 +21,13 @@ nut_monitor_role: "{{ 'primary' if nut_server | bool else 'secondary' }}"
 nut_monitor_power_value: 1
 nut_monitor_minsupplies: 1
 nut_monitor_shutdowncmd: "/sbin/shutdown -h +0"
+nut_monitor_service: nut-monitor
+nut_server_service: nut-server
 
-# upsmon.conf settings for hostsync and shutdownexit.  These are not used in the templates, but are used in the role main.yml to set the values in upsmon.conf
+
+# upsmon.conf settings for hostsync and shutdownexit.
+nut_monitor_deadtime_seconds: 15
+nut_monitor_finaldelay_seconds: 5
 nut_monitor_hostsync_primary_seconds: 15
 nut_monitor_hostsync_secondary_seconds: 120
 nut_monitor_shutdownexit_primary: "yes"
@@ -28,16 +35,15 @@ nut_monitor_shutdownexit_secondary: "no"
 
 nut_test_mode: false
 nut_test_shutdowncmd: "/usr/bin/logger -t nut-test 'SHUTDOWNCMD invoked; shutdown suppressed'"
-# TODO confirm this path is OK
 nut_monitor_notifycmd: /usr/sbin/upssched
 
 nut_upssched_pipe: /etc/nut/upssched.pipe
 nut_upssched_lock: /etc/nut/upssched.lock
-# TODO  NOT used ? its hardcoded in role main.yml
 nut_upssched_cmd: /etc/nut/upssched-cmd
 nut_upssched_onbatt_timer_seconds: 30
 nut_upssched_shutdown_runtime_seconds: 300
 nut_upssched_shutdown_load_percent: 70
+#  created and permission added in nut_common task
 nut_test_upssched_dir: /run/nut/upssched-test
 nut_test_upssched_pipe: "{{ nut_test_upssched_dir }}/upssched.pipe"
 nut_test_upssched_lock: "{{ nut_test_upssched_dir }}/upssched.lock"
@@ -51,4 +57,3 @@ nut_client_packages:
   - nut-client
   - rsyslog
 
-nut_monitor_service: nut-monitor

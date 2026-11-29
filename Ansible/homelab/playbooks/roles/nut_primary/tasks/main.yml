@@ -5,13 +5,13 @@
     state: present
     update_cache: true
     
-- name: Configure netserver mode
-  ansible.builtin.copy:
-    content: "MODE=netserver\n"
-    dest: /etc/nut/nut.conf
-    owner: root
-    group: nut
-    mode: "0640"
+# - name: Configure netserver mode
+#   ansible.builtin.copy:
+#     content: "MODE=netserver\n"
+#     dest: /etc/nut/nut.conf
+#     owner: root
+#     group: nut
+#     mode: "0640"
 
 - name: UPS driver config
   ansible.builtin.template:
