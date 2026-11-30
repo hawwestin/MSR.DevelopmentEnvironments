@@ -1,0 +1,28 @@
+- name: Ensure NUT client mode is selected
+  ansible.builtin.assert:
+    that:
+      - nut_mode == 'netclient'
+      - nut_monitor_role == 'secondary'
+
+# duplicate wit setup?
+- name: Disable NUT server if installed (secondary must not serve the UPS)
+  ansible.builtin.systemd:
+    name: nut-server.service
+    enabled: false
+    state: stopped
+  failed_when: false
+
+- name: Deploy NUT scheduler callback
+  ansible.builtin.template:
+    src: upssched-cmd-client
+    dest: /etc/nut/upssched-cmd
+    owner: root
+    group: ansible_nut
+    mode: '0750'
+
+# duplicate with common
+- name: Enable monitor
+  ansible.builtin.systemd:
+    name: "{{ nut_monitor_service }}"
+    enabled: true
+    state: started

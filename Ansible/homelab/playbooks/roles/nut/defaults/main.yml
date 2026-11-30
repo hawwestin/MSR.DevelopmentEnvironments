@@ -5,7 +5,7 @@ nut_mode: netclient
 # TODO test this change from root user. 
 nut_RUN_AS_USER: ansible_nut
 
-nut_server_address: 192.168.50.20
+nut_monitor_target_host: "{{ nut_primary_ip }}"
 nut_server_port: 3493
 nut_ups_name: CBSups
 nut_ups_driver: usbhid-ups
@@ -13,7 +13,7 @@ nut_ups_port: auto
 nut_ups_vendor_id: '0764'
 nut_ups_product_id: '0601'
 nut_ups_serial: "{{ vault_nut_ups_serial }}" # replaced by vault variable in group_vars/all/vars.yml
-nut_ups_description: CPS CP900EPFCLCD # TODO replace with new description from UPS
+nut_ups_description: CPS CP1600EPFCLCD
 nut_ups_maxretry: 3
 nut_ups_sdorder: -1
 nut_monitor_user: upsmon

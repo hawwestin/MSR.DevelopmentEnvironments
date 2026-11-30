@@ -5,13 +5,13 @@
     state: present
     update_cache: true
 
-# - name: Configure netclient
-#   ansible.builtin.copy:
-#     content: "MODE=netclient\n"
-#     dest: /etc/nut/nut.conf
-#     owner: root
-#     group: nut
-#     mode: "0640"
+- name: Configure netclient
+  ansible.builtin.copy:
+    content: "MODE=netclient\n"
+    dest: /etc/nut/nut.conf
+    owner: root
+    group: nut
+    mode: "0640"
 
 - name: Monitor configuration
   ansible.builtin.template:

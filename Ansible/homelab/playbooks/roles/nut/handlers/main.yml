@@ -10,6 +10,12 @@
     name: "{{ nut_monitor_service }}"
     state: restarted
 
+- name: Restart NUT driver
+  ansible.builtin.systemd:
+    name: "nut-driver@{{ nut_ups_name }}.service"
+    state: restarted
+
+
 - name: Restart NUT driver enumerator
   ansible.builtin.service:
     name: nut-driver-enumerator

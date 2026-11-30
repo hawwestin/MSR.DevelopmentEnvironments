@@ -19,3 +19,4 @@ oldansible_nut_keys:
 # NUT 2.8.1 Debian package docs include this option; validate parser on each node.
 nut_monitor_shutdownexit: "no"
 nut_monitor_hostsync_seconds: 30
+nut_monitor_shutdowncmd: /usr/local/sbin/nut-pve-control shutdown-local

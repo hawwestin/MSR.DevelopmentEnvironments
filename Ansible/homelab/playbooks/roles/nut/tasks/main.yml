@@ -5,12 +5,21 @@
 - name: Execute nut common
   ansible.builtin.include_tasks: nut_common.yml
 
+- name: Execute nut primary tasks
+  ansible.builtin.include_tasks: nut_primary.yml
+  when:
+    - nut_server | bool
+
+- name: Execute nut secondary tasks
+  ansible.builtin.include_tasks: nut_secondary.yml
+  when:
+    - not nut_server | bool
+
 # can be in nut secondary/client role
 - name: Bootstrap restricted ansible_nut account and root-owned control wrapper
   ansible.builtin.include_tasks: proxmox_agent.yml
   when:
     - not nut_server | bool
-
 
 #  not sure why this is here at the start
 # - name: Stop and disable NUT monitor
@@ -23,131 +32,140 @@
 
 
 # TODO split from this line down to separate tasks
-- name: Check whether the NUT driver enumerator unit is installed
-  ansible.builtin.stat:
-    path: /lib/systemd/system/nut-driver-enumerator.service
-  register: nut_driver_enumerator_unit
-  when: nut_server | bool
+# OK, moved to nut_primary task
+# - name: Check whether the NUT driver enumerator unit is installed
+#   ansible.builtin.stat:
+#     path: /lib/systemd/system/nut-driver-enumerator.service
+#   register: nut_driver_enumerator_unit
+#   when: nut_server | bool
+
+#  Server and clients, done in commoon
+# - name: Configure NUT mode
+#   ansible.builtin.template:
+#     src: nut.conf.j2
+#     dest: /etc/nut/nut.conf
+#     owner: root
+#     group: ansible_nut
+#     mode: '0640'
+#   notify: 
+#     - Restart NUT server
+#     - Restart NUT monitor
+
+#  Done in common tasks
+# - name: Create isolated NUT scheduler test directory
+#   ansible.builtin.file:
+#     path: "{{ nut_test_upssched_dir }}"
+#     state: directory
+#     owner: root
+#     group: ansible_nut
+#     mode: '0750'
+#   when: nut_test_mode | bool
+
+# OK, moved to nut_primary task
+# - name: Configure ups.conf the physical UPS driver
+#   ansible.builtin.template:
+#     src: ups.conf.j2
+#     dest: /etc/nut/ups.conf
+#     owner: root
+#     group: ansible_nut
+#     mode: '0640'
+#   when: nut_server | bool
+#   notify:
+#     - Restart NUT server
+#     - Restart NUT driver enumerator
+
+# OK, moved to nut_primary task
+# - name: Configure NUT server listeners
+#   ansible.builtin.template:
+#     src: upsd.conf.j2
+#     dest: /etc/nut/upsd.conf
+#     owner: root
+#     group: ansible_nut
+#     mode: '0640'
+#   when: nut_server | bool
+#   notify: 
+#     - Restart NUT server
+#     - Restart NUT monitor
+
+# DOne in common tasks
+# - name: Deploy NUT monitor configuration
+#   ansible.builtin.template:
+#     src: upsmon.conf.j2
+#     dest: /etc/nut/upsmon.conf
+#     owner: root
+#     group: ansible_nut
+#     mode: '0640'
+#   notify: 
+#     - Restart NUT monitor
 
 #  Server and clients
-- name: Configure NUT mode
-  ansible.builtin.template:
-    src: nut.conf.j2
-    dest: /etc/nut/nut.conf
-    owner: root
-    group: ansible_nut
-    mode: '0640'
-  notify: 
-    - Restart NUT server
-    - Restart NUT monitor
+# DOne in common tasks
+# - name: Configure NUT scheduler hooks
+#   ansible.builtin.template:
+#     src: upssched.conf.j2
+#     dest: /etc/nut/upssched.conf
+#     owner: root
+#     group: ansible_nut
+#     mode: '0640'
+#   notify: 
+#     - Restart NUT server
+#     - Restart NUT monitor
 
-- name: Create isolated NUT scheduler test directory
-  ansible.builtin.file:
-    path: "{{ nut_test_upssched_dir }}"
-    state: directory
-    owner: root
-    group: ansible_nut
-    mode: '0750'
-  when: nut_test_mode | bool
+#  ok, moved to nut_secondary task
+# - name: Deploy NUT scheduler callback
+#   ansible.builtin.template:
+#     src: upssched-cmd-client
+#     dest: /etc/nut/upssched-cmd
+#     owner: root
+#     group: ansible_nut
+#     mode: '0750'
+#   when: not nut_server | bool
 
-- name: Configure ups.conf the physical UPS driver
-  ansible.builtin.template:
-    src: ups.conf.j2
-    dest: /etc/nut/ups.conf
-    owner: root
-    group: ansible_nut
-    mode: '0640'
-  when: nut_server | bool
-  notify:
-    - Restart NUT server
-    - Restart NUT driver enumerator
-
-- name: Configure NUT server listeners
-  ansible.builtin.template:
-    src: upsd.conf.j2
-    dest: /etc/nut/upsd.conf
-    owner: root
-    group: ansible_nut
-    mode: '0640'
-  when: nut_server | bool
-  notify: 
-    - Restart NUT server
-    - Restart NUT monitor
-
-#  Server and clients
-- name: Configure NUT scheduler hooks
-  ansible.builtin.template:
-    src: upssched.conf.j2
-    dest: /etc/nut/upssched.conf
-    owner: root
-    group: ansible_nut
-    mode: '0640'
-  notify: 
-    - Restart NUT server
-    - Restart NUT monitor
-
-#  Server and clients
-- name: Deploy NUT monitor configuration
-  ansible.builtin.template:
-    src: upsmon.conf.j2
-    dest: /etc/nut/upsmon.conf
-    owner: root
-    group: ansible_nut
-    mode: '0640'
-  notify: 
-    - Restart NUT monitor
-
-- name: Deploy NUT scheduler callback
-  ansible.builtin.template:
-    src: upssched-cmd-client
-    dest: /etc/nut/upssched-cmd
-    owner: root
-    group: ansible_nut
-    mode: '0750'
-  when: not nut_server | bool
-
-- name: Deploy NUT scheduler callback
-  ansible.builtin.template:
-    src: upssched-cmd-server
-    dest: /etc/nut/upssched-cmd
-    owner: root
-    group: ansible_nut
-    mode: '0750'
-  when: nut_server | bool
+#  ok, moved to nut_primary task
+# - name: Deploy NUT scheduler callback
+#   ansible.builtin.template:
+#     src: upssched-cmd-server
+#     dest: /etc/nut/upssched-cmd
+#     owner: root
+#     group: ansible_nut
+#     mode: '0750'
+#   when: nut_server | bool
   
+# OK, moved to nut_primary task
+# - name: Deploy template NUT account file
+#   ansible.builtin.template:
+#     src: upsd.users.j2
+#     dest: /etc/nut/upsd.users
+#     owner: root
+#     group: ansible_nut
+#     mode: '0640'
+#   when: nut_server | bool
+#   notify: 
+#     - Restart NUT server
+#     - Restart NUT monitor
 
-- name: Deploy template NUT account file
-  ansible.builtin.template:
-    src: upsd.users.j2
-    dest: /etc/nut/upsd.users
-    owner: root
-    group: ansible_nut
-    mode: '0640'
-  when: nut_server | bool
-  notify: 
-    - Restart NUT server
-    - Restart NUT monitor
+# OK, moved to nut_primary task
+# - name: Enable and start NUT driver enumerator when available
+#   ansible.builtin.service:
+#     name: nut-driver-enumerator
+#     enabled: true
+#     state: started
+#   when:
+#     - nut_server | bool
+#     - nut_driver_enumerator_unit.stat.exists
 
-- name: Enable and start NUT driver enumerator when available
-  ansible.builtin.service:
-    name: nut-driver-enumerator
-    enabled: true
-    state: started
-  when:
-    - nut_server | bool
-    - nut_driver_enumerator_unit.stat.exists
+# OK, moved to nut_primary task
+# - name: Enable and start NUT server
+#   ansible.builtin.service:
+#     name: "{{ nut_server_service }}"
+#     enabled: true
+#     state: started
+#   when: nut_server | bool
 
-- name: Enable and start NUT server
-  ansible.builtin.service:
-    name: "{{ nut_server_service }}"
-    enabled: true
-    state: started
-  when: nut_server | bool
-
-# Ensure NUT monitor is enabled and running
-- name: Enable and start NUT monitor
-  ansible.builtin.systemd:
-    name: "{{ nut_monitor_service }}"
-    enabled: true
-    state: started
-  when: not nut_server | bool
+# DOne in common tasks
+# - name: Enable and start NUT monitor
+#   ansible.builtin.systemd:
+#     name: "{{ nut_monitor_service }}"
+#     enabled: true
+#     state: started
+#   when: not nut_server | bool

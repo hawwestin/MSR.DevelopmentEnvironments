@@ -35,6 +35,16 @@
     group: root
     mode: "0644"
 
+# duplicate with Create NUT upssched runtime...
+- name: Create isolated NUT scheduler test directory
+  ansible.builtin.file:
+    path: "{{ nut_test_upssched_dir }}"
+    state: directory
+    owner: root
+    group: ansible_nut
+    mode: '0750'
+  when: nut_test_mode | bool
+
 # OK, value by var
 - name: Configure nut.conf operating mode
   ansible.builtin.template:
@@ -51,7 +61,7 @@
     src: upsmon.conf.j2
     dest: /etc/nut/upsmon.conf
     owner: root
-    group: nut
+    group: ansible_nut
     mode: "0640"
   notify: Restart NUT monitor
 
@@ -61,7 +71,7 @@
     src: upssched.conf.j2
     dest: /etc/nut/upssched.conf
     owner: root
-    group: nut
+    group: ansible_nut
     mode: "0640"
   notify: Restart NUT monitor
 

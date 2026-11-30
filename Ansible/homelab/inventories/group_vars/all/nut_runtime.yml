@@ -1,7 +1,7 @@
 ---
 # TODO verify this generated content and usage of all params. 
 # I need a hybrid of this ... move from vars.yml to here if this will be auto discovered.
-nut_ups_name: cyberpower
+nut_ups_name: CBSups
 nut_ups_host: 192.168.50.20
 nut_monitor_user: upsmon
 nut_monitor_password: "{{ vault_nut_monitor_password }}"
@@ -10,7 +10,7 @@ nut_primary_password: "{{ vault_nut_primary_password }}"
 nut_runtime_enabled: false
 nut_runtime_dry_run: true
 nut_runtime_config:
-  ups_name: cyberpower
+  ups_name: CBSups
   ups_host: 127.0.0.1
   dry_run: true
   enabled: false

@@ -1,0 +1,82 @@
+---
+- name: Validate Primary connection variables
+  ansible.builtin.assert:
+    that:
+      - nut_primary_ip is defined
+      - "'CHANGE_ME' not in nut_primary_ip"
+      - nut_ups_name | length > 0
+      - nut_ups_driver | length > 0
+    fail_msg: "Set the Raspberry Pi management IP and verify the UPS driver before deploying NUT Primary."
+
+- name: Check whether the NUT driver enumerator unit is installed
+  ansible.builtin.stat:
+    path: /lib/systemd/system/nut-driver-enumerator.service
+  register: nut_driver_enumerator_unit
+
+- name: Configure ups.conf the physical UPS driver
+  ansible.builtin.template:
+    src: ups.conf.j2
+    dest: /etc/nut/ups.conf
+    owner: root
+    group: ansible_nut
+    mode: '0640'
+  notify: # TODO confirm the notify actions
+    - Restart NUT server
+    - Restart NUT driver enumerator
+    - Restart NUT driver
+
+- name: Configure NUT server listeners
+  ansible.builtin.template:
+    src: upsd.conf.j2
+    dest: /etc/nut/upsd.conf
+    owner: root
+    group: ansible_nut
+    mode: '0640'
+  notify: Restart NUT server
+
+- name: Deploy template NUT account file
+  ansible.builtin.template:
+    src: upsd.users.j2
+    dest: /etc/nut/upsd.users
+    owner: root
+    group: ansible_nut
+    mode: '0640'
+  when: nut_server | bool
+  notify: Restart NUT server
+  
+  
+- name: Deploy NUT scheduler callback
+  ansible.builtin.template:
+    src: upssched-cmd-server
+    dest: /etc/nut/upssched-cmd
+    owner: root
+    group: ansible_nut
+    mode: '0750'
+
+- name: Enable and start NUT driver enumerator when available
+  ansible.builtin.service:
+    name: nut-driver-enumerator
+    enabled: true
+    state: started
+  when:
+    - nut_driver_enumerator_unit.stat.exists
+
+- name: Enable and start USB driver
+  ansible.builtin.systemd:
+    name: "nut-driver@{{ nut_ups_name }}.service"
+    enabled: true
+    state: started
+
+# this can stay in main.yml task
+- name: Enable and start NUT server
+  ansible.builtin.systemd:
+    name: "{{ nut_server_service }}"
+    enabled: true
+    state: started
+
+# DOne in common tasks
+# - name: Ensure monitor handler runs after driver/server
+#   ansible.builtin.systemd:
+#     name: "{{ nut_monitor_service }}"
+#     enabled: true
+#     state: started

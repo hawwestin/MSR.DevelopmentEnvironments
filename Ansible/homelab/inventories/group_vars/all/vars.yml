@@ -11,7 +11,7 @@ nut_monitor_password: "{{ vault_nut_monitor_password }}"
 nut_admin_password: "{{ vault_nut_admin_password }}"
 nut_qnap_admin_password: "{{ vault_nut_qnap_admin_password }}"
 nut_ups_serial: "{{ vault_nut_ups_serial }}"
-
+nut_primary_ip: 192.168.50.20
 
 ansible_mgr_keys:
   - "{{ lookup('file', '~/.ssh/id_ansible.pub') }}"

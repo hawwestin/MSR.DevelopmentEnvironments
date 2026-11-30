@@ -40,6 +40,7 @@
     mode: "0640"
   notify: Restart NUT server
 
+# stay in main playbook
 - name: UPS monitor config
   ansible.builtin.template:
     src: upsmon.conf.j2
