@@ -8,6 +8,8 @@
       vars:
         nut_server: true
         nut_mode: netserver
+        
+    - role: remote_syslog
 
 - name: Configure NUT clients on Proxmox nodes
   hosts: proxmox
@@ -18,3 +20,5 @@
       vars:
         nut_server: false
         nut_mode: netclient
+        
+    - role: remote_syslog
