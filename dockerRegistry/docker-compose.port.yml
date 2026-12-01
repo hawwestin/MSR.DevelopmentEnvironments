@@ -1,0 +1,50 @@
+services:
+  registry:
+    environment:
+      REGISTRY_HTTP_SECRET: qnap-sw2-registry
+      REGISTRY_REDIS_ADDRS: "[cache:6379]"
+      REGISTRY_REDIS_DB: 0
+      REGISTRY_STORAGE_CACHE_LAYERINFO: redis
+      REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY: /data/registry
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    image: registry:latest
+    volumes:
+      - registryui_registry-data:/data/registry
+    networks:
+      - registry-ui-net
+    restart: unless-stopped
+
+  cache:
+    image: redis:alpine
+    volumes:
+      - redis_cache:/data 
+    networks:
+      - registry-ui-net
+    restart: unless-stopped
+
+  web:
+    image: joxit/docker-registry-ui:latest
+    ports:
+      - 6088:80
+    environment:
+      - SINGLE_REGISTRY=true
+      - REGISTRY_TITLE=My Private Docker Registry
+      - NGINX_PROXY_PASS_URL=http://registry:5000
+      - DELETE_IMAGES=true
+    depends_on:
+      - registry
+    networks:
+      - registry-ui-net
+    volumes:
+      - /etc/docker/tls/server-cert.pem:/etc/ssl/certs/docker-registry
+      - /etc/docker/tls/server-key.pem:/etc/ssl/private/docker-registry
+    restart: unless-stopped
+
+networks: 
+  registry-ui-net:
+
+volumes:
+  registryui_registry-data: 
+    external: true
+  redis_cache:
+    driver: local
