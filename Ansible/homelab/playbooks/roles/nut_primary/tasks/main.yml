@@ -1,58 +1,39 @@
 ---
-- name: Install NUT
+# nut_primary tasks
+
+# 1. Install NUT and necessary dependencies on Raspberry Pi
+- name: Install NUT package
   ansible.builtin.apt:
-    name: [nut, nut-server, nut-client]
+    name: nut
     state: present
-    update_cache: true
-    
-# - name: Configure netserver mode
-#   ansible.builtin.copy:
-#     content: "MODE=netserver\n"
-#     dest: /etc/nut/nut.conf
-#     owner: root
-#     group: nut
-#     mode: "0640"
 
-- name: UPS driver config
+# 2. Configure NUT Primary
+- name: Deploy NUT Primary configuration
   ansible.builtin.template:
-    src: ups.conf.j2
+    src: templates/ups.conf.j2
     dest: /etc/nut/ups.conf
-    owner: root
-    group: nut
-    mode: "0640"
-  notify: Restart NUT server
+    owner: nutcoord
+    group: nutcoord
+    mode: '0640'
 
-- name: NUT server ACL
+# 3. Configure event handler (upssched-cmd-server)
+- name: Deploy upssched-cmd-server handler
   ansible.builtin.template:
-    src: upsd.conf.j2
-    dest: /etc/nut/upsd.conf
-    owner: root
-    group: nut
-    mode: "0640"
-  notify: Restart NUT server
+    src: templates/upssched-cmd-server.conf.j2
+    dest: /etc/nut/upssched-cmd-server.conf
+    owner: nutcoord
+    group: nutcoord
+    mode: '0640'
 
-- name: NUT credentials
-  ansible.builtin.template:
-    src: upsd.users.j2
-    dest: /etc/nut/upsd.users
-    owner: root
-    group: nut
-    mode: "0640"
-  notify: Restart NUT server
-
-# stay in main playbook
-- name: UPS monitor config
-  ansible.builtin.template:
-    src: upsmon.conf.j2
-    dest: /etc/nut/upsmon.conf
-    owner: root
-    group: nut
-    mode: "0640"
-  notify: Restart NUT monitor
-
-- name: Enable NUT services
+# 4. Ensure services are running and enabled
+- name: Ensure nut services are enabled and running
   ansible.builtin.systemd:
-    name: "{{ item }}"
-    enabled: true
+    name: nut-server
     state: started
-  loop: [nut-server, nut-monitor]
+    enabled: true
+
+- name: Ensure upssched-cmd-server is running
+  ansible.builtin.systemd:
+    name: upssched-cmd-server
+    state: started
+    enabled: true

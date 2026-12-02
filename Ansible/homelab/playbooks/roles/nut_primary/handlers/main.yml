@@ -1,9 +1,0 @@
----
-- name: Restart NUT server
-  ansible.builtin.systemd:
-    name: nut-server
-    state: restarted
-- name: Restart NUT monitor
-  ansible.builtin.systemd:
-    name: nut-monitor
-    state: restarted
