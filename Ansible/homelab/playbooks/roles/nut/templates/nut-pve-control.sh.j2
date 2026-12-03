@@ -11,12 +11,12 @@ usage() {
 }
 
 is_allowed_host() {
-# this hardcoded need to be removed. 
+# TODO this hardcoded need to be refactored
   case "${1:-}" in opti3050|opti3040|pve2) return 0 ;; *) return 1 ;; esac
 }
 
 require_ceph_admin_node() {
-# this hardcoded need to be removed. 
+# TODO this hardcoded need to be removed. 
   [ "$(/bin/hostname -s)" = "opti3040" ] || {
     echo "This cluster-wide command is restricted to opti3040" >&2
     exit 1
@@ -24,7 +24,7 @@ require_ceph_admin_node() {
 }
 
 is_allowed_guest() {
-# this hardcoded need to be removed. 
+# TODO this hardcoded need to be removed. 
   local node
   node="$(/bin/hostname -s)"
   case "$node:${1:-}:${2:-}" in

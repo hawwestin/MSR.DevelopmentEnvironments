@@ -14,7 +14,7 @@
 
 - name: Deploy NUT scheduler callback
   ansible.builtin.template:
-    src: upssched-cmd-client
+    src: upssched-cmd-client.sh.j2
     dest: /etc/nut/upssched-cmd
     owner: root
     group: ansible_nut

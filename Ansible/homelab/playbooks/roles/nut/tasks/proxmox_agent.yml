@@ -1,6 +1,6 @@
 - name: Install root-owned Proxmox control wrapper
   ansible.builtin.template:
-    src: nut-pve-control.j2
+    src: nut-pve-control
     dest: /usr/local/sbin/nut-pve-control
     owner: root
     group: root
