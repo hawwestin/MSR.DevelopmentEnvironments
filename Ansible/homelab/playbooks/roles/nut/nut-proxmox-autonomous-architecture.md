@@ -1,6 +1,6 @@
 # NUT + Proxmox — docelowa architektura autonomiczna
 
-Dump rozmowy z ChatGPT. Not proven yet in 100% 
+Draft projektu autonomicznego wyłączania i włączani HomeLaba 
 
 ## Decyzje nadrzędne
 
@@ -29,12 +29,10 @@ Dump rozmowy z ChatGPT. Not proven yet in 100%
 | Diagnostyka / ręczny maintenance | Uruchamia | Udostępnia status/logi | Udostępnia status |
 
 ## Playbooki uruchamiane z WSL
-Playbooki do utworzenia dla NUT 
+Playbooki do utworzenia dla NUT. To jest Draft do zmiany. 
 | Playbook | Przeznaczenie | state |
 |---|---|---|
-| `deploy-nut.yml` | Wdraża NUT Primary na Pi i Secondary na PVE | probably obsolete |
-| `deploy-nut-runtime.yml` | Buduje/kopiuje wyłącznie mały pakiet runtime na Pi, atomowo przełącza wersję i restartuje usługę | Work in progress |
-| `deploy-pve-agents.yml` | Wdraża lokalny gate i ograniczony `nut-pve-control` na hostach PVE | Extract to dedicated role or move to nut_sceondary. make role nut_pve_agent? |
+| `nut.yml` | Wdraża NUT Primary na Pi i Secondary na PVE | done, to be tested |
 | `remote-syslog.yml` | Persistent journald + rsyslog forwarding na QNAP | Done, need testing |
 | `validate-nut.yml` | Read-only checks, parser, `upsc`, NUT event testy | to be done. do i need role nut_validation|
 | `audit-cluster.yml` | Read-only: Corosync, HA, Ceph, PVE resources, WOL prerequisites | it is proxmox_shutdown_preflight ?  | 
@@ -43,18 +41,26 @@ Playbooki do utworzenia dla NUT
 
 
 ## Proponowane role w repozytorium (wszystkie pliki źródłowe pozostają w WSL)
+Roles NUT i jego tasks w roles. To jest Draft do zmiany. 
 
 ```text
-roles/
+tasks/
   nut_primary/                 # WSL -> konfiguruje NUT Primary na Pi
   nut_secondary/               # WSL -> konfiguruje NUT Secondary na PVE
-  nut_upssched_cmd_server/     # WSL -> instaluje handler eventów na Pi
-  nut_upssched_cmd_client/     # WSL -> instaluje handler eventów na PVE
+  nut_common > 
+    nut_upssched_cmd_server/     # WSL -> instaluje handler eventów na Pi
+    nut_upssched_cmd_client/     # WSL -> instaluje handler eventów na PVE
   nut_runtime_package/         # WSL -> wdraża wyłącznie artefakty runtime na Pi
-  nut_pve_agent/               # WSL -> instaluje ograniczony wrapper/gate na PVE
-  remote_syslog/               # WSL -> konfiguruje journald/rsyslog na Pi i PVE
-  nut_validation/              # WSL -> read-only/testy bez wyłączania
+  proxmox_agent/               # WSL -> instaluje ograniczony wrapper/gate na PVE
 ```
+inne Role
+```text
+  remote_syslog/               # WSL -> konfiguruje journald/rsyslog na Pi i PVE
+  set-maintenance/             # WSL -> włącza/utwierdza maintenance w homelab
+  nut_validation/              # WSL -> read-only/testy bez wyłączania
+  audit-cluster/               # WSL -> testy diagnostyczne Proxmox 
+```
+
 
 Role są kodem w repozytorium WSL. Nie kopiujemy katalogów `roles/` na Pi. Rola `nut_runtime_package` wybiera i instaluje tylko pliki wykonywane przez systemd na Pi.
 

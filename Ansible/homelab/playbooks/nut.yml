@@ -1,6 +1,6 @@
 ---
 - name: Configure NUT server coordination and recovery on the primary node
-  hosts: malina
+  hosts: nut_primary
   become: true
   gather_facts: true
   roles:
@@ -12,7 +12,7 @@
     - role: remote_syslog
 
 - name: Configure NUT clients on Proxmox nodes
-  hosts: proxmox
+  hosts: nut_secondary
   become: true
   gather_facts: true
   roles:

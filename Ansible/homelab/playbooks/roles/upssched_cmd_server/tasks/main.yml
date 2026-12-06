@@ -11,7 +11,7 @@
     src: upssched-cmd-server.j2
     dest: /usr/local/sbin/upssched-cmd-server
     owner: root
-    group: nut
+    group: nutcoord
     mode: "0750"
   notify: Restart NUT monitor
 
