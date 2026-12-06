@@ -1,0 +1,8 @@
+- name: Install client event callback
+  ansible.builtin.template:
+    src: upssched-cmd-client.j2
+    dest: /usr/local/sbin/upssched-cmd-client
+    owner: root
+    group: nut
+    mode: "0750"
+  notify: Restart NUT monitor

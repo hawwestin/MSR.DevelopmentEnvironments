@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cmd="${1:-unknown}"
+upsname="${UPSNAME:-{{ nut_ups_name }}}"
+notifytype="${NOTIFYTYPE:-unknown}"
+
+/usr/bin/logger -t upssched-cmd-client -- "cmd=$cmd ups=$upsname notify=$notifytype host=$(hostname -s)"
+
+case "$cmd" in
+  onbatt) /usr/bin/logger -t upssched-cmd-client -- "UPS is on battery; coordinator remains Raspberry Pi" ;;
+  online) /usr/bin/logger -t upssched-cmd-client -- "Utility power restored" ;;
+  commbad|upsgone) /usr/bin/logger -p user.alert -t upssched-cmd-client -- "NUT Primary/UPS communication unavailable; alert-and-wait policy selected for last-known OL; native upsmon critical-state fallback remains active if last-known status was OB/LB" ;;
+  commok) /usr/bin/logger -t upssched-cmd-client -- "NUT communication restored" ;;
+  lowbatt|fsd|shutdowncritical) /usr/bin/logger -p user.warning -t upssched-cmd-client -- "Critical NUT event; native upsmon SHUTDOWNCMD remains authoritative" ;;
+  *) : ;;
+esac

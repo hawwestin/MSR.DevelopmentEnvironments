@@ -1,0 +1,61 @@
+#!/bin/sh
+set -eu
+
+cmd="${1:-unknown}"
+upsname="${UPSNAME:-{{ nut_ups_name }}}"
+notifytype="${NOTIFYTYPE:-unknown}"
+STATE_DIR=/run/nut/upssched-state
+GRACE_MARKER="$STATE_DIR/onbatt-grace-elapsed"
+
+log() { /usr/bin/logger -t upssched-cmd-server -- "cmd=$cmd ups=$upsname notify=$notifytype $*"; }
+
+case "$cmd" in
+  onbatt)
+    /usr/bin/touch "$GRACE_MARKER"
+    log "ONBATT grace timer elapsed; starting policy watcher"
+    /usr/bin/sudo -n /usr/bin/systemctl start nut-ups-policy-watch.service
+    ;;
+  online)
+    /usr/bin/rm -f "$GRACE_MARKER"
+    log "ONLINE received; stopping policy watcher; coordinator transaction is not automatically rolled back"
+    /usr/bin/sudo -n /usr/bin/systemctl stop nut-ups-policy-watch.service || true
+    ;;
+  lowbatt)
+    /usr/bin/rm -f "$GRACE_MARKER"
+    log "LOWBATT received; stopping watcher and starting coordinator as a last-chance path"
+    /usr/bin/sudo -n /usr/bin/systemctl stop nut-ups-policy-watch.service || true
+    /usr/bin/sudo -n /usr/bin/systemctl start --no-block nut-cluster-shutdown.service
+    ;;
+  fsd)
+    /usr/bin/rm -f "$GRACE_MARKER"
+    log "FSD received; stopping watcher and requesting coordinator as a last-chance path"
+    /usr/bin/sudo -n /usr/bin/systemctl stop nut-ups-policy-watch.service || true
+    /usr/bin/sudo -n /usr/bin/systemctl start --no-block nut-cluster-shutdown.service
+    ;;
+  commbad)
+    log "COMMBAD: local UPS communication lost; stopping watcher to avoid stale telemetry"
+    /usr/bin/sudo -n /usr/bin/systemctl stop nut-ups-policy-watch.service || true
+    ;;
+  commok)
+    log "COMMOK: local UPS communication restored"
+    if [ -e "$GRACE_MARKER" ]; then
+      log "ONBATT grace timer had elapsed before communication loss; restarting policy watcher"
+      /usr/bin/sudo -n /usr/bin/systemctl start nut-ups-policy-watch.service
+    else
+      log "Grace timer had not elapsed; policy watcher remains stopped"
+    fi
+    ;;
+  upsgone)
+    log "NOCOMM: UPS is unavailable; stopping watcher and alerting only"
+    /usr/bin/sudo -n /usr/bin/systemctl stop nut-ups-policy-watch.service || true
+    ;;
+  shutdowncritical)
+    log "SHUTDOWN notification received"
+    ;;
+  replacebatt)
+    log "REPLBATT notification received"
+    ;;
+  *)
+    log "unknown callback argument"
+    ;;
+esac

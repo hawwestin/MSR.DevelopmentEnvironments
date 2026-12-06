@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+
+UPS="{{ nut_ups_name }}@localhost"
+RUNTIME_THRESHOLD="{{ nut_upssched_shutdown_runtime_seconds }}"
+LOAD_THRESHOLD="{{ nut_upssched_shutdown_load_percent }}"
+POLL_SECONDS="{{ nut_policy_poll_seconds }}"
+TEST_MODE="{{ nut_test_mode | ternary('true', 'false') }}"
+ENABLED="{{ nut_cluster_shutdown_enabled | ternary('true', 'false') }}"
+MAINTENANCE="{{ nut_cluster_shutdown_maintenance | ternary('true', 'false') }}"
+DRY_RUN="{{ nut_cluster_shutdown_dry_run | ternary('true', 'false') }}"
+
+log() { /usr/bin/logger -t nut-ups-policy-watch -- "$*"; }
+valid_number() { [[ "${1:-}" =~ ^[0-9]+([.][0-9]+)?$ ]]; }
+
+while true; do
+    status="$(/usr/bin/upsc "$UPS" ups.status 2>/dev/null || true)"
+    if [[ -z "$status" ]]; then
+        log "UPS telemetry unavailable; stop watcher and rely on NUT native communication handling"
+        exit 0
+    fi
+
+    if [[ " $status " != *" OB "* ]]; then
+        log "UPS no longer reports OB (status=$status); watcher exits"
+        exit 0
+    fi
+
+    runtime="$(/usr/bin/upsc "$UPS" battery.runtime 2>/dev/null || true)"
+    load="$(/usr/bin/upsc "$UPS" ups.load 2>/dev/null || true)"
+    if ! valid_number "$runtime" || ! valid_number "$load"; then
+        log "Invalid/missing UPS telemetry (runtime=$runtime load=$load); fail closed and retry"
+        sleep "$POLL_SECONDS"
+        continue
+    fi
+
+    # Preserve the existing user policy: OB AND valid readings AND (load >= limit OR runtime < limit).
+    met="$(/usr/bin/awk -v r="$runtime" -v l="$load" -v rt="$RUNTIME_THRESHOLD" -v lt="$LOAD_THRESHOLD" 'BEGIN { print ((l >= lt || r < rt) ? "yes" : "no") }')"
+    if [[ "$met" == "yes" ]]; then
+        log "Shutdown thresholds met (status=$status runtime=${runtime}s load=${load}%)"
+        if [[ "$TEST_MODE" == "true" || "$ENABLED" != "true" || "$MAINTENANCE" == "true" || "$DRY_RUN" == "true" ]]; then
+            log "Safety gates prevent coordinator start (test=$TEST_MODE enabled=$ENABLED maintenance=$MAINTENANCE dry_run=$DRY_RUN)"
+            exit 0
+        fi
+        log "Starting nut-cluster-shutdown.service"
+        /usr/bin/systemctl start --no-block nut-cluster-shutdown.service
+        exit 0
+    fi
+
+    sleep "$POLL_SECONDS"
+done

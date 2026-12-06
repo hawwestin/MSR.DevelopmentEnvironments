@@ -14,12 +14,3 @@
     group: nut
     mode: "0640"
   notify: Restart NUT monitor
-
-- name: Configure scheduler on Primary
-  ansible.builtin.template:
-    src: upssched.conf.j2
-    dest: /etc/nut/upssched.conf
-    owner: root
-    group: nut
-    mode: "0640"
-  notify: Restart NUT monitor
