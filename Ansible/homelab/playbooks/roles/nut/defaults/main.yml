@@ -2,8 +2,8 @@
 #  values common between Client/Secondary and Server/primary roles
 nut_server: false
 nut_mode: netclient
-# TODO test this change from root user. 
-nut_RUN_AS_USER: ansible_nut
+nut_RUN_AS_USER: nut
+nut_monitor_enabled: false
 
 nut_monitor_target_host: "{{ nut_primary_ip }}"
 nut_server_port: 3493
@@ -24,6 +24,19 @@ nut_monitor_shutdowncmd: "/sbin/shutdown -h +0"
 nut_monitor_service: nut-monitor
 nut_server_service: nut-server
 
+nut_runtime_enabled: false
+nut_runtime_dry_run: true
+nut_runtime_version: "1.0.0"
+nut_runtime_ssh_user: ansible_nut
+nut_runtime_ssh_private_key_src: "{{ lookup('env', 'HOME') }}/.ssh/id_nut_runtime"
+nut_runtime_ssh_public_key_src: "{{ nut_runtime_ssh_private_key_src }}.pub"
+nut_runtime_ssh_known_hosts_src: "{{ lookup('env', 'HOME') }}/.ssh/known_hosts"
+nut_runtime_ssh_identity_file: /etc/nut-cluster/ssh/id_nut_runtime
+nut_runtime_ssh_known_hosts_file: /etc/nut-cluster/ssh/known_hosts
+nut_runtime_wrapper: /usr/local/sbin/nut-pve-control
+nut_runtime_state_file: /var/lib/nut-cluster/state.json
+nut_runtime_events_dir: /run/nut-cluster/events
+
 
 # upsmon.conf settings for hostsync and shutdownexit.
 nut_monitor_deadtime_seconds: 15
@@ -37,8 +50,8 @@ nut_test_mode: false
 nut_test_shutdowncmd: "/usr/bin/logger -t nut-test 'SHUTDOWNCMD invoked; shutdown suppressed'"
 nut_monitor_notifycmd: /usr/sbin/upssched
 
-nut_upssched_pipe: /etc/nut/upssched.pipe
-nut_upssched_lock: /etc/nut/upssched.lock
+nut_upssched_pipe: /run/nut/upssched/upssched.pipe
+nut_upssched_lock: /run/nut/upssched/upssched.lock
 nut_upssched_cmd: /etc/nut/upssched-cmd
 nut_upssched_onbatt_timer_seconds: 30
 nut_upssched_shutdown_runtime_seconds: 300

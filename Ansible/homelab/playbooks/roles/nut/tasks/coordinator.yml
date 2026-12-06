@@ -1,0 +1,141 @@
+- name: Install coordinator runtime packages
+  ansible.builtin.apt:
+    name:
+      - python3
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create coordinator service account
+  ansible.builtin.user:
+    name: nutcoord
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/nut-cluster
+    create_home: false
+    groups:
+      - nut
+    append: true
+
+- name: Create coordinator directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('nutcoord') }}"
+    group: "{{ item.group | default('nutcoord') }}"
+    mode: "{{ item.mode | default('0750') }}"
+  loop:
+    - {path: "/opt/nut-runtime/{{ nut_runtime_version }}", owner: root, group: root}
+    - {path: /etc/nut-cluster, mode: "0750"}
+    - {path: /etc/nut-cluster/ssh, mode: "0700"}
+    - {path: /var/lib/nut-cluster}
+    - {path: "{{ nut_runtime_events_dir }}", group: nut, mode: "0770"}
+
+- name: Install coordinator Python modules
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/opt/nut-runtime/{{ nut_runtime_version }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - manager.py
+    - policy.py
+
+- name: Point coordinator current release to configured version
+  ansible.builtin.file:
+    src: "/opt/nut-runtime/{{ nut_runtime_version }}"
+    dest: /opt/nut-runtime/current
+    state: link
+    owner: root
+    group: root
+
+- name: Install coordinator configuration
+  ansible.builtin.template:
+    src: runtime.json.j2
+    dest: /etc/nut-cluster/runtime.json
+    owner: root
+    group: nutcoord
+    mode: "0640"
+  notify: Restart NUT coordinator
+
+- name: Install UPS event handler
+  ansible.builtin.template:
+    src: upssched-cmd-server.sh.j2
+    dest: /etc/nut/upssched-cmd
+    owner: root
+    group: nut
+    mode: "0750"
+  notify: Restart NUT monitor
+
+- name: Configure persistent runtime event directory
+  ansible.builtin.copy:
+    dest: /etc/tmpfiles.d/nut-cluster.conf
+    content: |-
+      d /run/nut-cluster 0770 nutcoord nut -
+      d /run/nut-cluster/events 0770 nutcoord nut -
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+
+- name: Validate coordinator SSH key sources on the controller
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  delegate_to: localhost
+  become: false
+  register: nut_runtime_key_sources
+  loop:
+    - {path: "{{ nut_runtime_ssh_private_key_src }}"}
+    - {path: "{{ nut_runtime_ssh_known_hosts_src }}"}
+  when: nut_runtime_enabled | bool
+
+- name: Require coordinator SSH key and known-host sources
+  ansible.builtin.assert:
+    that:
+      - nut_runtime_key_sources.results | length == 2
+      - nut_runtime_key_sources.results | map(attribute='stat.exists') | min
+    fail_msg: >-
+      Runtime SSH is enabled but the dedicated private key or known_hosts file
+      is missing on the Ansible controller.
+  when: nut_runtime_enabled | bool
+
+- name: Install dedicated coordinator SSH identity
+  ansible.builtin.copy:
+    src: "{{ nut_runtime_ssh_private_key_src }}"
+    dest: "{{ nut_runtime_ssh_identity_file }}"
+    owner: nutcoord
+    group: nutcoord
+    mode: "0600"
+  no_log: true
+  when: nut_runtime_enabled | bool
+  notify: Restart NUT coordinator
+
+- name: Install coordinator SSH known-hosts file
+  ansible.builtin.copy:
+    src: "{{ nut_runtime_ssh_known_hosts_src }}"
+    dest: "{{ nut_runtime_ssh_known_hosts_file }}"
+    owner: nutcoord
+    group: nutcoord
+    mode: "0600"
+  when: nut_runtime_enabled | bool
+  notify: Restart NUT coordinator
+
+- name: Install coordinator systemd service
+  ansible.builtin.template:
+    src: manager.service.j2
+    dest: /etc/systemd/system/nut-cluster-manager.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart NUT coordinator
+
+- name: Set coordinator service enablement and runtime state
+  ansible.builtin.systemd:
+    name: nut-cluster-manager.service
+    daemon_reload: true
+    enabled: "{{ nut_runtime_enabled | bool }}"
+    state: "{{ 'started' if nut_runtime_enabled | bool else 'stopped' }}"

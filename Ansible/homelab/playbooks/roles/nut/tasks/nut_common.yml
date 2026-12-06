@@ -15,8 +15,8 @@
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
-    owner: ansible_nut
-    group: ansible_nut
+    owner: nut
+    group: nut
     mode: "0750"
   loop:
     - /run/nut/upssched
@@ -28,9 +28,9 @@
   ansible.builtin.copy:
     dest: /etc/tmpfiles.d/nut-upssched.conf
     content: |-
-      d /run/nut/upssched 0750 ansible_nut ansible_nut -
-      d /run/nut/upssched-test 0750 ansible_nut ansible_nut -
-      d /run/nut/upssched-state 0750 ansible_nut ansible_nut -
+      d /run/nut/upssched 0750 nut nut -
+      d /run/nut/upssched-test 0750 nut nut -
+      d /run/nut/upssched-state 0750 nut nut -
     owner: root
     group: root
     mode: "0644"
@@ -40,9 +40,9 @@
   ansible.builtin.file:
     path: "{{ nut_test_upssched_dir }}"
     state: directory
-    owner: root
-    group: ansible_nut
-    mode: '0750'
+    owner: nut
+    group: nut
+    mode: "0750"
   when: nut_test_mode | bool
 
 # OK, value by var
@@ -51,7 +51,7 @@
     src: nut.conf.j2
     dest: /etc/nut/nut.conf
     owner: root
-    group: ansible_nut
+    group: nut
     mode: "0640"
   notify: Restart NUT monitor
 
@@ -61,7 +61,7 @@
     src: upsmon.conf.j2
     dest: /etc/nut/upsmon.conf
     owner: root
-    group: ansible_nut
+    group: nut
     mode: "0640"
   notify: Restart NUT monitor
 
@@ -71,13 +71,13 @@
     src: upssched.conf.j2
     dest: /etc/nut/upssched.conf
     owner: root
-    group: ansible_nut
+    group: nut
     mode: "0640"
   notify: Restart NUT monitor
 
 # OK, start  always
-- name: Ensure NUT monitor is enabled and running
+- name: Set NUT monitor enablement and runtime state
   ansible.builtin.systemd:
     name: "{{ nut_monitor_service }}"
-    enabled: true
-    state: started
+    enabled: "{{ nut_monitor_enabled | bool }}"
+    state: "{{ 'started' if nut_monitor_enabled | bool else 'stopped' }}"

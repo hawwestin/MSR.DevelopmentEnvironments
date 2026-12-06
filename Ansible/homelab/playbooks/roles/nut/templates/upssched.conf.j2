@@ -1,4 +1,4 @@
-# Managed by Ansible. PIPEFN/LOCKFN live in a private directory owned by ansible_nut.
+# Managed by Ansible. PIPEFN/LOCKFN live in private directories owned by nut.
 PIPEFN {{ nut_test_upssched_pipe if nut_test_mode | bool else nut_upssched_pipe }}
 LOCKFN {{ nut_test_upssched_lock if nut_test_mode | bool else nut_upssched_lock }}
 CMDSCRIPT {{ nut_upssched_cmd }}

@@ -17,12 +17,5 @@
     src: upssched-cmd-client.sh.j2
     dest: /etc/nut/upssched-cmd
     owner: root
-    group: ansible_nut
+    group: nut
     mode: '0750'
-
-# duplicate with common
-- name: Enable monitor
-  ansible.builtin.systemd:
-    name: "{{ nut_monitor_service }}"
-    enabled: true
-    state: started

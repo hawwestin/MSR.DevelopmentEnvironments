@@ -1,28 +1,39 @@
 - name: Install root-owned Proxmox control wrapper
-  ansible.builtin.template:
-    src: nut-pve-control
+  ansible.builtin.copy:
+    src: nut-pve-control.py
     dest: /usr/local/sbin/nut-pve-control
     owner: root
     group: root
     mode: "0750"
   when: not nut_server | bool
 
-- name: Ensure ansible_nut user exists (SSH key is managed by the existing provisioning automation)
-  ansible.builtin.user:
-    name: ansible_nut
-    shell: /bin/bash
-    create_home: true
-    password_lock: true
-  when: not nut_server | bool
+- name: Validate coordinator public key source on the controller
+  ansible.builtin.stat:
+    path: "{{ nut_runtime_ssh_public_key_src }}"
+  delegate_to: localhost
+  become: false
+  register: nut_runtime_public_key_source
+  when:
+    - not nut_server | bool
+    - nut_runtime_enabled | bool
 
-#  Already done by bootstrap. 
-# - name: Install restricted sudoers entry for ansible_nut
-#   ansible.builtin.template:
-#     src: sudoers-ansible-nut.j2
-#     dest: /etc/sudoers.d/ansible_nut
-#     owner: root
-#     group: root
-#     mode: "0440"
-#     validate: "/usr/sbin/visudo -cf %s"
-#   tags: [bootstrap_preflight]
+- name: Require coordinator public key source
+  ansible.builtin.assert:
+    that:
+      - nut_runtime_public_key_source.stat.exists
+    fail_msg: The configured NUT runtime SSH public key is missing on the controller.
+  when:
+    - not nut_server | bool
+    - nut_runtime_enabled | bool
+
+- name: Authorize coordinator key for the restricted Proxmox account
+  ansible.posix.authorized_key:
+    user: "{{ nut_runtime_ssh_user }}"
+    key: "{{ lookup('file', nut_runtime_ssh_public_key_src) }}"
+    state: present
+    manage_dir: true
+    exclusive: false
+  when:
+    - not nut_server | bool
+    - nut_runtime_enabled | bool
 

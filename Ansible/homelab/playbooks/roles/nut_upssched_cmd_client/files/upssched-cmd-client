@@ -1,7 +1,0 @@
-#!/bin/sh
-set -eu
-case "${1:-}" in onbatt|online|lowbatt|commbad|commok|nocomm|fsd) logger -t nut-pve-event "event=$1";; *) logger -t nut-pve-event "rejected event=${1:-missing}"; exit 2;; esac
-# Client handler is telemetry only; cluster decisions are made by Pi coordinator.
-
-# This will be droped. I have better upssched in main nut 
-# if this only logs so why so even connect to nut server?

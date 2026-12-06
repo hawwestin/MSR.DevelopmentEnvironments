@@ -18,7 +18,7 @@
     src: ups.conf.j2
     dest: /etc/nut/ups.conf
     owner: root
-    group: ansible_nut
+    group: nut
     mode: '0640'
   notify: # TODO confirm the notify actions
     - Restart NUT server
@@ -30,7 +30,7 @@
     src: upsd.conf.j2
     dest: /etc/nut/upsd.conf
     owner: root
-    group: ansible_nut
+    group: nut
     mode: '0640'
   notify: Restart NUT server
 
@@ -39,20 +39,12 @@
     src: upsd.users.j2
     dest: /etc/nut/upsd.users
     owner: root
-    group: ansible_nut
+    group: nut
     mode: '0640'
   when: nut_server | bool
   notify: Restart NUT server
   
   
-- name: Deploy NUT scheduler callback
-  ansible.builtin.template:
-    src: upssched-cmd-server.sh.j2
-    dest: /etc/nut/upssched-cmd
-    owner: root
-    group: ansible_nut
-    mode: '0750'
-
 - name: Enable and start NUT driver enumerator when available
   ansible.builtin.service:
     name: nut-driver-enumerator

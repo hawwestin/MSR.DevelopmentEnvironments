@@ -1,12 +1,13 @@
 [Unit]
 Description=NUT autonomous cluster coordinator
-After=network-online.target nut-monitor.service
+After=network-online.target nut-server.service
 Wants=network-online.target
 [Service]
 Type=simple
 User=nutcoord
 Group=nutcoord
-ExecStart=/usr/bin/python3 /opt/nut-runtime/1.0.0/manager.py --config /etc/nut-cluster/runtime.yml
+SupplementaryGroups=nut
+ExecStart=/usr/bin/python3 /opt/nut-runtime/current/manager.py --config /etc/nut-cluster/runtime.json
 Restart=on-failure
 RestartSec=10
 StateDirectory=nut-cluster
@@ -14,7 +15,7 @@ UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/nut-cluster /var/log/nut-cluster
+ReadWritePaths=/var/lib/nut-cluster /run/nut-cluster
 PrivateTmp=true
 [Install]
 WantedBy=multi-user.target

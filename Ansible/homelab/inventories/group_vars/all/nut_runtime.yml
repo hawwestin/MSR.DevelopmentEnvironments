@@ -17,6 +17,7 @@ nut_runtime_config:
   min_restore_charge_percent: 50
   ol_stable_seconds: 120
   runtime_reserve_seconds: 240
+  shutdown_budget_seconds: 180
   host_boot_timeout_seconds: 180
   cluster_stable_seconds: 120
   retry_interval_seconds: 15

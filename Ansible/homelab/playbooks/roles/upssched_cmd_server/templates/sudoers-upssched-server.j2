@@ -1,6 +1,0 @@
-# NUT callback may start/stop only the policy watcher.
-nutcoord ALL=(root) NOPASSWD: /usr/bin/systemctl start nut-ups-policy-watch.service
-nutcoord ALL=(root) NOPASSWD: /usr/bin/systemctl stop nut-ups-policy-watch.service
-
-# LOWBATT/FSD may request the coordinator as a last-chance path; no shell or arbitrary unit control.
-nutcoord ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block nut-cluster-shutdown.service

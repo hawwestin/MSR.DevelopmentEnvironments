@@ -32,73 +32,94 @@ Draft projektu autonomicznego wyłączania i włączani HomeLaba
 Playbooki do utworzenia dla NUT. To jest Draft do zmiany. 
 | Playbook | Przeznaczenie | state |
 |---|---|---|
-| `nut.yml` | Wdraża NUT Primary na Pi i Secondary na PVE | done, to be tested |
-| `remote-syslog.yml` | Persistent journald + rsyslog forwarding na QNAP | Done, need testing |
-| `validate-nut.yml` | Read-only checks, parser, `upsc`, NUT event testy | to be done. do i need role nut_validation|
-| `audit-cluster.yml` | Read-only: Corosync, HA, Ceph, PVE resources, WOL prerequisites | it is proxmox_shutdown_preflight ?  | 
-| `set-maintenance.yml` | Jawne wyłączenie/ponowne włączenie runtime automatyki na czas prac manualnych w homelab | To be done |
+| `nut.yml` | Wdraża NUT Primary na Pi, Secondary na PVE i opcjonalny coordinator | do weryfikacji; runtime domyślnie wyłączony |
+| `remote-syslog.yml` | Persistent journald + rsyslog forwarding na QNAP | osobna rola, do testu |
+| `validate-nut.yml` | Read-only checks UPS/PVE bez wyłączania | planowane; zadania są w `roles/nut/tasks/validation.yml`, bez osobnej roli |
+| `audit-cluster.yml` | Read-only: Corosync, HA, Ceph, PVE resources, WOL prerequisites | istniejący `proxmox_shutdown_preflight.yml` |
+| `set-maintenance.yml` | Jawne włączenie/wyłączenie maintenance runtime na czas prac | planowane |
 
 
 
-## Proponowane role w repozytorium (wszystkie pliki źródłowe pozostają w WSL)
-Roles NUT i jego tasks w roles. To jest Draft do zmiany. 
+## Role w repozytorium
+
+Wszystkie elementy wdrożenia NUT — konfiguracja Primary i Secondary, event
+handler, koordynator, polityka UPS i ograniczony wrapper Proxmox — są
+utrzymywane w jednej roli `roles/nut`. Ogólny bootstrap hostów i kont SSH
+pozostaje we współdzielonych rolach bootstrap. Podział na pliki `tasks/`,
+`templates/` i `files/` porządkuje odpowiedzialności; nie są to osobne role
+NUT ani kopie kodu.
 
 ```text
-tasks/
-  nut_primary/                 # WSL -> konfiguruje NUT Primary na Pi
-  nut_secondary/               # WSL -> konfiguruje NUT Secondary na PVE
-  nut_common > 
-    nut_upssched_cmd_server/     # WSL -> instaluje handler eventów na Pi
-    nut_upssched_cmd_client/     # WSL -> instaluje handler eventów na PVE
-  nut_runtime_package/         # WSL -> wdraża wyłącznie artefakty runtime na Pi
-  proxmox_agent/               # WSL -> instaluje ograniczony wrapper/gate na PVE
+roles/nut/
+  tasks/
+    main.yml                   # Wspólny przepływ i wybór Primary/Secondary
+    nut_common.yml             # Wspólne pakiety i konfiguracja NUT
+    nut_primary.yml            # NUT Primary na Raspberry Pi
+    nut_secondary.yml          # NUT Secondary na hostach Proxmox
+    coordinator.yml            # Runtime, konto, konfiguracja i usługa na Pi
+    proxmox_agent.yml          # Ograniczony wrapper i klucz publiczny na PVE
+    validation.yml             # Opcjonalne, read-only checks
+  files/
+    manager.py                 # Autonomiczna maszyna stanów
+    policy.py                  # Odczyt UPS i progi decyzji
+    nut-pve-control.py         # Ograniczony interfejs operacji PVE
+  templates/
+    runtime.json.j2            # Renderowana konfiguracja runtime
+    manager.service.j2         # Usługa systemd koordynatora
+    upssched-cmd-server.sh.j2  # Event handler NUT na Pi
 ```
-inne Role
+
+Role niezwiązane bezpośrednio z NUT pozostają osobne:
+
 ```text
   remote_syslog/               # WSL -> konfiguruje journald/rsyslog na Pi i PVE
   set-maintenance/             # WSL -> włącza/utwierdza maintenance w homelab
-  nut_validation/              # WSL -> read-only/testy bez wyłączania
   audit-cluster/               # WSL -> testy diagnostyczne Proxmox 
 ```
 
-
-Role są kodem w repozytorium WSL. Nie kopiujemy katalogów `roles/` na Pi. Rola `nut_runtime_package` wybiera i instaluje tylko pliki wykonywane przez systemd na Pi.
+Kod i szablony pozostają w repozytorium WSL. Na Pi wdrażane są tylko potrzebne
+pliki runtime oraz konfiguracja — nigdy katalog `roles/`, inventory, playbooki,
+collections ani Vault. Walidacje NUT należy dodawać jako osobne zadania lub
+playbook korzystający z roli `nut`, a nie jako drugą rolę NUT.
 
 ## Co fizycznie znajduje się na Raspberry Pi Koordynator
-Do utworzenia pliki dla Raspberry. Obecnie mam mniejszy zakres nie wersjonowanych plików. To jest opis docelowego układu ale nie wiem czy dziś będzie zrealizowany. Być może na kolejny etap. Zderzyć to z obecną rolą nut_runtime_package.
-Przykładowy układ instalacji:
+Przykładowy układ instalacji wynikający z obecnej roli:
 
 ```text
 /etc/nut/                         # natywna konfiguracja NUT Primary
-/etc/nut-cluster/runtime.yml      # renderowana, mała konfiguracja runtime
+/etc/nut-cluster/runtime.json    # renderowana, mała konfiguracja runtime
 /etc/nut-cluster/ssh/             # prywatny klucz Pi -> PVE, poza repo
-/opt/nut-runtime/releases/<ver>/  # wersjonowane skrypty runtime
-/opt/nut-runtime/current          # symlink do aktywnej wersji
-/var/lib/nut-cluster/             # stan transakcji, manifest gości, lock
+/opt/nut-runtime/<ver>/           # skrypty runtime wdrażane przez rolę nut
+/opt/nut-runtime/current          # symlink do skonfigurowanej wersji
+/var/lib/nut-cluster/state.json   # trwały stan i manifest transakcji/gości
+/var/lib/nut-cluster/manager.lock # blokada pojedynczej instancji
+/run/nut-cluster/events/           # zdarzenia NUT; telemetria UPS pozostaje źródłem prawdy
 /var/log/journal/                 # persistent journal
 ```
 
-Pakiet runtime zawiera wyłącznie:
+Rola `nut` wdraża na Pi koordynator Python, moduł polityki, handler zdarzeń,
+konfigurację JSON, plik systemd oraz dedykowany klucz SSH runtime. Wysyłanie
+WOL jest częścią koordynatora. `nut_runtime_enabled` domyślnie pozostaje
+wyłączone, a `nut_runtime_dry_run` włączone; wdrożenie tych plików nie oznacza
+zgody na uruchomienie automatyki.
 
-- `upssched-cmd-server` — krótki handler eventów NUT; Work in progress
-- `nut-cluster-manager` — Python state machine; TO BE DONE! 
-- `nut-ups-policy` — odczyt `upsc` i decyzje progowe; Check policy.py. 
-- `nut-pve-remote` — SSH klient ograniczonego wrappera na PVE; TO BE DONE
-- `nut-wol` — wysłanie magic packetów do znanych MAC hostów; TO BE DONE
-- pliki systemd service/timer i konfigurację runtime.
-
-Nie instalować na Pi Ansible, collections, pełnego inventory, playbooków, ról, repo Git ani Vault. Pakiet aktualizuje WSL przez `deploy-nut-runtime.yml`, z wersjonowaniem i możliwością rollbacku do poprzedniej wersji.
+Obecna implementacja jest etapem developmentu, nie gotowym rozwiązaniem
+produkcyjnym. Nie zweryfikowano jeszcze na PVE 9.2 rzeczywistych odpowiedzi
+HA/Ceph ani semantyki per-OSD `noout`; adresy MAC WOL są placeholderami.
+Nie zaimplementowano jeszcze prognozowania runtime po WOL pod przewidywanym
+obciążeniem. Nie włączaj runtime ani nie wdrażaj go na hosty przed testem tych
+elementów.
 
 ## Konta i klucze
 
 - WSL deployment: obecny użytkownik `ansible_mgr` i klucz `~/.ssh/id_ansible`
   - Done
 - Pi runtime: lokalny system user `nutcoord`, tworzony przez WSL. Jego usługa systemd wykonuje koordynację i używa osobnego klucza SSH do PVE.
-  - TO BE DONE
-- PVE runtime: lokalny Linux user `ansible_nut`, tworzony przez WSL. Ma tylko SSH i `sudo -n /usr/local/sbin/nut-pve-control`; wrapper waliduje dozwolone operacje i argumenty. Nie ma `NOPASSWD: ALL`.
-  - done
+  - Tworzony przez zadania koordynatora w roli `nut`
+- PVE runtime: lokalny Linux user `ansible_nut`, tworzony przez ogólny bootstrap hosta. Ma tylko SSH i `sudo -n /usr/local/sbin/nut-pve-control`; wrapper waliduje dozwolone operacje i argumenty. Nie ma `NOPASSWD: ALL`.
+  - Rola `nut` instaluje wrapper i warunkowo dodaje klucz publiczny runtime
 - Prywatny klucz runtime Pi -> PVE jest osobny od klucza WSL -> hosty. WSL instaluje klucz publiczny na PVE i bezpiecznie dostarcza prywatny klucz runtime na Pi. Żaden klucz prywatny nie trafia do Git.
-  - TO be done
+  - Provisionowany warunkowo przez rolę `nut`, gdy `nut_runtime_enabled` jest włączone
 - Nie tworzyć `ansible_nut@pam` ani użytkownika PVE realm, jeśli nie jest potrzebny do API. To konto ma być zwykłym lokalnym użytkownikiem Linux.
   - not to do.
 
@@ -122,7 +143,8 @@ Przed zatrzymywaniem:
 1. potwierdzić quorum Corosync i brak aktywnych migracji/locków;
 2. zatrzymać/rozbroić HA w trybie `freeze` i poczekać na `disarmed`;
 3. ponownie pobrać zasoby, aby lokalizacja VM po migracji była aktualna;
-4. zapisać manifest dynamicznie działających gości do `/var/lib/nut-cluster/transactions/<id>/guests.json`.
+4. zapisać manifest dynamicznie działających gości w transakcji w
+   `/var/lib/nut-cluster/state.json`.
 
 VMID istnieje wyłącznie w manifeście konkretnej transakcji i jest odczytywany z PVE. Nie występuje w `group_vars`, allowlistach ani wielu plikach. Przed każdym poleceniem aktualna lokalizacja jest ponownie odczytywana z klastra. Wrapper dopuszcza dowolny istniejący VMID po walidacji jego typu, właściciela i stanu — nie ma statycznej listy VMID.
 
@@ -173,8 +195,8 @@ Najważniejsza sprawa > ma to być autonamiczne.
 RUNNING
   └─ ONBATT + próg runtime/load → PREPARING
        ├─ ONLINE przed COMMIT → AUTO_ROLLBACK → RUNNING
-       └─ preflight OK → CEPH_NOOUT → HA_DISARM_FREEZE
-                            → SNAPSHOT_GUESTS → COMMIT
+       └─ preflight OK → SNAPSHOT_GUESTS → CEPH_NOOUT → HA_DISARM_FREEZE
+                            → COMMIT
                             → STOP_GUESTS → POWER_OFF_NODES
                             → CLUSTER_OFF / WAIT_FOR_ONLINE
 
@@ -185,8 +207,8 @@ CLUSTER_OFF / WAIT_FOR_ONLINE
        → RESTORE_CEPH_FLAGS → ARM_HA
        → START_NON_HA_FROM_MANIFEST → RUNNING
 
-Dowolna faza boot/recovery + ONBATT:
-  → CANCEL_STARTUP → EMERGENCY_SHUTDOWN → CLUSTER_OFF
+Dowolna faza boot/recovery + ONBATT spełniające próg shutdown:
+  → EMERGENCY_SHUTDOWN → STOP_GUESTS → CLUSTER_OFF
 ```
 
 ### Powrót `OL` przed COMMIT
@@ -230,9 +252,12 @@ Wskazówki do określenia parametrów:
 
 - maksymalny boot hostów po WOL: 180 s;
 - stabilizacja/obserwacja po osiągnięciu gotowości klastra: 120 s;
-- budżet graceful shutdown po powrocie `OB`: 180 s.
+- maksymalny czas graceful shutdown gości od COMMIT: 180 s. Po upływie tego
+  czasu koordynator zapisuje gości bez potwierdzonego zatrzymania i przechodzi
+  do best-effort wyłączania hostów; gałąź awaryjna zaczyna ten budżet przy
+  wejściu w awaryjny COMMIT.
 
-Ważne rozróżnienie elektryczne: jeżeli UPS jest w stanie `OL`, pierwsze 3 minuty bootowania i 2 minuty stabilizacji są zasilane z sieci, a nie z baterii. Dlatego nie należy automatycznie wymagać 8 minut pracy bateryjnej tylko dlatego, że cały cykl ma 8 minut. W chwili, gdy pojawi się `OB`, potrzebne jest co najmniej 180 s rzeczywistego runtime przy aktualnym/oczekiwanym obciążeniu plus bezpieczny margines. Koordynator ma ponownie sprawdzać ten warunek w trakcie bootowania, gdy obciążenie rośnie.
+Ważne rozróżnienie elektryczne: jeżeli UPS jest w stanie `OL`, pierwsze 3 minuty bootowania i 2 minuty stabilizacji są zasilane z sieci, a nie z baterii. Dlatego nie należy automatycznie wymagać 8 minut pracy bateryjnej tylko dlatego, że cały cykl ma 8 minut. W chwili COMMIT potrzebne jest co najmniej 180 s rzeczywistego runtime przy aktualnym/oczekiwanym obciążeniu plus bezpieczny margines. Obecny koordynator nie prognozuje jeszcze runtime po wzroście obciążenia i nie gwarantuje tego budżetu; to wymaga dalszej implementacji oraz kalibracji.
 
 `battery.charge >= 50%` jest dolnym progiem SoC, a nie gwarancją 3 minut shutdownu. CP1600EPFCLCD ma deklarowane około 9,7 min przy połowie obciążenia i około 2,6 min przy pełnym obciążeniu. To dane producenta dla obciążenia, nie dla 50% naładowania. Runtime przy 50% SoC będzie krótszy i nie można go liniowo wyliczyć z tych dwóch wartości. Do produkcji potrzebna jest kalibracja rzeczywistego obciążenia homelaba i sprawdzenie `battery.runtime`; jeśli przy 50% SoC nie ma 180 s + marginesu, próg startu musi być wyższy niż 50% albo trzeba ograniczyć obciążenie UPS.
 

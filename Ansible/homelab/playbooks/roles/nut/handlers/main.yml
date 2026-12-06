@@ -9,6 +9,7 @@
   ansible.builtin.service:
     name: "{{ nut_monitor_service }}"
     state: restarted
+  when: nut_monitor_enabled | bool
 
 - name: Restart NUT driver
   ansible.builtin.systemd:
@@ -23,3 +24,13 @@
   when:
     - nut_server | bool
     - nut_driver_enumerator_unit.stat.exists
+
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart NUT coordinator
+  ansible.builtin.systemd:
+    name: nut-cluster-manager.service
+    state: restarted
+  when: nut_runtime_enabled | bool

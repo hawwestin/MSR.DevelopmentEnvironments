@@ -1,0 +1,36 @@
+{% set cfg = nut_runtime_config %}
+{{ {
+  "enabled": nut_runtime_enabled | bool,
+  "dry_run": nut_runtime_dry_run | bool,
+  "ups_name": cfg.ups_name,
+  "ups_host": cfg.ups_host,
+  "nodes": cfg.nodes,
+  "ssh": {
+    "user": nut_runtime_ssh_user,
+    "identity_file": nut_runtime_ssh_identity_file,
+    "known_hosts_file": nut_runtime_ssh_known_hosts_file,
+    "wrapper": nut_runtime_wrapper,
+    "timeout_seconds": 20,
+    "wol_broadcast": cfg.wol_broadcast,
+    "wol_port": cfg.wol_port
+  },
+  "policy": {
+    "onbatt_grace_seconds": nut_upssched_onbatt_timer_seconds | int,
+    "shutdown_runtime_threshold_seconds": nut_upssched_shutdown_runtime_seconds | int,
+    "shutdown_load_threshold_percent": nut_upssched_shutdown_load_percent | int,
+    "emergency_runtime_reserve_seconds": cfg.runtime_reserve_seconds | int,
+    "shutdown_budget_seconds": cfg.shutdown_budget_seconds | int,
+    "minimum_restore_charge_percent": cfg.min_restore_charge_percent | int,
+    "ol_stable_seconds": cfg.ol_stable_seconds | int,
+    "host_boot_timeout_seconds": cfg.host_boot_timeout_seconds | int,
+    "cluster_stable_seconds": cfg.cluster_stable_seconds | int,
+    "retry_interval_seconds": cfg.retry_interval_seconds | int,
+    "wol_retry_seconds": 10
+  },
+  "paths": {
+    "state_file": nut_runtime_state_file,
+    "lock_file": "/var/lib/nut-cluster/manager.lock",
+    "events_dir": nut_runtime_events_dir,
+    "maintenance_file": "/etc/nut-cluster/maintenance"
+  }
+} | to_nice_json }}

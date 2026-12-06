@@ -1,0 +1,52 @@
+---
+- name: Read UPS status
+  ansible.builtin.command:
+    argv:
+      - upsc
+      - "{{ nut_ups_name }}@{{ nut_monitor_target_host }}"
+      - ups.status
+  register: nut_validation_ups
+  changed_when: false
+
+- name: Validate UPS status is online or on battery
+  ansible.builtin.assert:
+    that:
+      - "'OB' in nut_validation_ups.stdout or 'OL' in nut_validation_ups.stdout"
+    fail_msg: "UPS status is neither OB nor OL."
+
+- name: Read Proxmox Corosync quorum
+  ansible.builtin.command:
+    argv:
+      - pvecm
+      - status
+  register: nut_validation_corosync
+  changed_when: false
+  when: not nut_server | bool
+
+- name: Require Proxmox Corosync quorum
+  ansible.builtin.assert:
+    that:
+      - "'Quorate: Yes' in nut_validation_corosync.stdout"
+    fail_msg: "Corosync quorum is not available."
+  when: not nut_server | bool
+
+- name: Read Proxmox guest inventory
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - /cluster/resources
+      - --type
+      - vm
+      - --output-format
+      - json
+  register: nut_validation_resources
+  changed_when: false
+  when: not nut_server | bool
+
+- name: Validate Proxmox guest inventory JSON
+  ansible.builtin.assert:
+    that:
+      - nut_validation_resources.stdout | from_json is sequence
+    fail_msg: "Proxmox guest inventory did not return a JSON array."
+  when: not nut_server | bool
