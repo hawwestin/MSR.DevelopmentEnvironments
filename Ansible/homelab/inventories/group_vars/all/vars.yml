@@ -6,12 +6,8 @@ ansible_ssh_private_key_file: ~/.ssh/id_ansible
 vm_bootstrap_credentials_user: root
 vm_bootstrap_credentials_become_method: sudo
 
-# Reference Variables to vault variables
-nut_monitor_password: "{{ vault_nut_monitor_password }}"
-nut_admin_password: "{{ vault_nut_admin_password }}"
-nut_qnap_admin_password: "{{ vault_nut_qnap_admin_password }}"
-nut_ups_serial: "{{ vault_nut_ups_serial }}"
-nut_primary_ip: 192.168.50.20
+# One NUT primary is assumed; its address comes from hosts.yml.
+nut_primary_ip: "{{ hostvars[groups['nut_primary'][0]].ansible_host }}"
 
 ansible_mgr_keys:
   - "{{ lookup('file', '~/.ssh/id_ansible.pub') }}"

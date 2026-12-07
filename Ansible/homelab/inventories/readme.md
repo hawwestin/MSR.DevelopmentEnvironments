@@ -1,5 +1,9 @@
 # References
 - https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_inventory.html
+- Static homelab inventories are [inventory.yml](inventory.yml) and
+  [hosts.yml](hosts.yml). Their addresses, groups and SSH settings are examples
+  to adapt. NUT-specific setup is documented in the
+  [NUT deployment guide](../playbooks/roles/nut/deployment.md).
 
 # Diagnostic
 **IMPORTANT:** Always set the ANSIBLE_CONFIG environment variable before running playbooks:

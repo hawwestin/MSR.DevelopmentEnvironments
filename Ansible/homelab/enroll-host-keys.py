@@ -195,7 +195,7 @@ def main():
     )
     argument_parser.add_argument(
         '--inventory', type=Path,
-        default=Path(__file__).resolve().parent / 'inventories' / 'inventory.ini',
+        default=Path(__file__).resolve().parent / 'inventories' / 'inventory.yml',
     )
     argument_parser.add_argument(
         '--known-hosts', type=Path,

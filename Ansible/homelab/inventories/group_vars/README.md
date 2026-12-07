@@ -39,8 +39,8 @@ ansible-vault edit Ansible/homelab/inventories/group_vars/pfsense/vault.yml --va
 export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/vault-password
 
 # Now run commands without -K flag
-ANSIBLE_CONFIG=Ansible/homelab/ansible.cfg ansible -i Ansible/homelab/inventories/inventory.ini lxc -m ping
-ANSIBLE_CONFIG=Ansible/homelab/ansible.cfg ansible-playbook -i Ansible/homelab/inventories/inventory.ini Ansible/homelab/playbooks/bootstrap_ansible_mgr.yml
+ANSIBLE_CONFIG=Ansible/homelab/ansible.cfg ansible -i Ansible/homelab/inventories/inventory.yml lxc -m ping
+ANSIBLE_CONFIG=Ansible/homelab/ansible.cfg ansible-playbook -i Ansible/homelab/inventories/inventory.yml Ansible/homelab/playbooks/bootstrap_ansible_mgr.yml
 ```
 
 ### 4. Add to your shell profile (optional)

@@ -1,10 +1,23 @@
 {% set cfg = nut_runtime_config %}
+{% if cfg.nodes is defined %}
+{% set nodes = cfg.nodes %}
+{% else %}
+{% set nodes = [] %}
+{% for host in groups['nut_secondary'] %}
+{% set _ = nodes.append({
+  "name": host,
+  "ip": hostvars[host].ansible_host,
+  "mac": hostvars[host].nut_wol_mac,
+  "shutdown_rank": hostvars[host].nut_shutdown_rank
+}) %}
+{% endfor %}
+{% endif %}
 {{ {
   "enabled": nut_runtime_enabled | bool,
   "dry_run": nut_runtime_dry_run | bool,
-  "ups_name": cfg.ups_name,
+  "ups_name": cfg.ups_name | default(nut_ups_name),
   "ups_host": cfg.ups_host,
-  "nodes": cfg.nodes,
+  "nodes": nodes,
   "ssh": {
     "user": nut_runtime_ssh_user,
     "identity_file": nut_runtime_ssh_identity_file,

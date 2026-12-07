@@ -1,4 +1,0 @@
-- name: Restart NUT monitor
-  ansible.builtin.systemd:
-    name: nut-monitor.service
-    state: restarted

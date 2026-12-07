@@ -1,5 +1,8 @@
 # NUT role
 
+For inventory setup, a variable audit, and deployment safety checks, see the
+[deployment guide](deployment.md).
+
 ## Homelab context
 
 The UPS is connected by USB to the Raspberry Pi, which runs NUT Primary.
@@ -80,8 +83,8 @@ ssh-add ~/.ssh/id_rsa_windows
 export ANSIBLE_CONFIG="$PWD/Ansible/homelab/ansible.cfg"
 export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/vault-password
 
-ansible-playbook -i Ansible/homelab/inventories/hosts.ini Ansible/homelab/playbooks/nut.yml --limit opti3040 --check --diff
-ansible-playbook -i Ansible/homelab/inventories/hosts.ini Ansible/homelab/playbooks/nut.yml --limit proxmox --check --diff
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit opti3040 --check --diff
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit proxmox --check --diff
 ```
 
 Do not run a non-check deployment without the user's explicit authorization.

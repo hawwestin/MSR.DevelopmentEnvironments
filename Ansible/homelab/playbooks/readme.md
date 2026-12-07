@@ -56,7 +56,7 @@ ansible-playbook Ansible/homelab/playbooks/ha_otbr.yml --syntax-check
 ansible-playbook Ansible/homelab/playbooks/docker_install.yml --syntax-check
 
 
-ansible-playbook -i Ansible/homelab/inventories/hosts.ini Ansible/homelab/playbooks/nut.yml --limit opti3040 --check
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit opti3040 --check
 
 
 ```
@@ -68,7 +68,7 @@ ssh-add ~/.ssh/id_rsa_windows
 
 export ANSIBLE_CONFIG="$PWD/Ansible/homelab/ansible.cfg"
 ansible-playbook \
-  -i Ansible/homelab/inventories/hosts.ini \
+  -i Ansible/homelab/inventories/hosts.yml \
   Ansible/homelab/playbooks/fetch_nut_snapshot.yml \
   --limit proxmox \
   -e "nut_snapshot_id=$(date -u +%Y%m%dT%H%M%SZ)"

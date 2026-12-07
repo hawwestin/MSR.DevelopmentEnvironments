@@ -1,1 +1,3 @@
+# Existing lab override; verify this account exists and can access NUT resources.
+# This host value takes precedence over the primary group's "nut" value.
 nut_RUN_AS_USER: nutuser

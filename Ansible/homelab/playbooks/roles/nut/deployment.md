@@ -1,0 +1,150 @@
+# NUT homelab configuration and deployment
+
+This is an educational example, **not a validated autonomous power system**.
+The inventory contains addresses and settings from one lab, not universal
+defaults. No real outage/recovery or PVE 9.2 HA/Ceph integration test has
+been completed. Recovery does not yet predict UPS runtime under the expected
+post-WOL load. Keep `nut_runtime_enabled: false` and
+`nut_runtime_dry_run: true` until these limitations are addressed and the
+complete system has been tested safely in your environment.
+
+The role can change services and system configuration even with the
+coordinator disabled. `nut-monitor` can independently shut down a host on a
+critical UPS event; coordinator dry-run does not suppress that native behavior.
+Review existing monitor services and the entire plan before deploying or
+simulating any power event.
+
+## What to adapt
+
+1. Edit [hosts.yml](../../../inventories/hosts.yml): set exactly one host in
+   `nut_primary`, put the Proxmox hosts in `nut_secondary`, and replace example
+   host names, `ansible_host` addresses, users and key paths. The Proxmox
+   inventory host names must match the node names reported by PVE. Other
+   containers and VMs are examples in [inventory.yml](../../../inventories/inventory.yml).
+2. In [host_vars](../../../inventories/host_vars), create a directory for each
+   PVE inventory name and set `nut_wol_mac` to the MAC address of its
+   WOL-enabled NIC and `nut_shutdown_rank` to a positive integer (lower shuts
+   down first). The current `REPLACE` MACs are placeholders. Enable and test
+   WOL on each node and ensure the Pi can reach the broadcast network.
+3. Check [NUT group settings](../../../inventories/group_vars/all/nut_runtime.yml):
+   set `nut_ups_name`, `wol_broadcast` and the policy values for your UPS and
+   cluster. `ups_host: 127.0.0.1` assumes the coordinator and NUT server run
+   on the same host. The Pi address is derived from the first primary host's
+   `ansible_host`; this example assumes exactly one primary.
+4. Review the UPS hardware defaults in [defaults/main.yml](defaults/main.yml):
+   the driver, USB vendor/product IDs and description describe the example
+   CyberPower device. Override them for your hardware; provide the matching
+   `vault_nut_ups_serial` in an encrypted Ansible Vault. Never commit secrets.
+   The primary additionally needs `vault_nut_monitor_password`,
+   `vault_nut_admin_password`, and `vault_nut_qnap_admin_password` for the
+   configured NUT accounts. Review the always-configured QNAP compatibility
+   device and account in [ups.conf.j2](templates/ups.conf.j2) and
+   [upsd.users.j2](templates/upsd.users.j2), even if you have no QNAP.
+5. Review [primary settings](../../../inventories/group_vars/nut_primary/vars.yml)
+   and [Proxmox settings](../../../inventories/group_vars/proxmox/vars.yml).
+   The example [Pi host override](../../../inventories/host_vars/rpi_ups/vars.yml)
+   sets `nut_RUN_AS_USER: nutuser`, overriding the group's `nut`; confirm
+   that account exists and has the necessary permissions or choose the
+   correct account. No task creates `nutuser`.
+6. Review the separate `remote_syslog` role, which the NUT playbook also
+   applies: its [defaults](../remote_syslog/defaults/main.yml) point to the
+   example QNAP address. Set a suitable destination or adapt the playbook
+   before running it. The unused QNAP fields formerly inside
+   `nut_runtime_config` did not configure syslog.
+7. Bootstrap `ansible_mgr` and the restricted `ansible_nut` Linux account
+   and its sudo policy using the existing
+   [PVE bootstrap playbook](../../bootstrap-ansible-pve.yml). The NUT role
+   installs the wrapper and, when runtime is enabled, adds the runtime public
+   key; it does not create that account or sudo policy.
+
+## Variable map and audit
+
+Ansible combines inventory groups, `group_vars`, and `host_vars`; host variables
+override group variables and role defaults. Variables set directly on the
+role in [nut.yml](../../nut.yml), such as `nut_server` and `nut_mode`, take
+precedence over inventory values. Extra vars take still higher precedence.
+`group_vars/all` is visible to every inventory host; the coordinator is
+rendered only on the primary, but `nut_runtime_enabled` must also reach the
+secondaries to install their runtime public key.
+
+All remaining entries in [defaults/main.yml](defaults/main.yml) have a code
+consumer, including references between defaults:
+
+| Default variables | Consumer / purpose |
+| --- | --- |
+| `nut_server`, `nut_mode` | Role selection, mode checks, `nut.conf`. |
+| `nut_RUN_AS_USER`, `nut_monitor_enabled`, `nut_monitor_target_host`, `nut_monitor_user`, `nut_monitor_role`, `nut_monitor_power_value`, `nut_monitor_minsupplies`, `nut_monitor_shutdowncmd`, `nut_monitor_notifycmd` | `upsmon.conf`, monitor service; user/role also configure `upsd.users`. |
+| `nut_server_port` | `upsd.conf` listener; the monitor template does not specify a non-default port, so a custom port needs further configuration. |
+| `nut_ups_name`, `nut_ups_driver`, `nut_ups_port`, `nut_ups_vendor_id`, `nut_ups_product_id`, `nut_ups_serial`, `nut_ups_description`, `nut_ups_maxretry`, `nut_ups_sdorder` | UPS driver configuration; name also selects the driver and monitor target. |
+| `nut_monitor_service`, `nut_server_service`, `nut_server_packages`, `nut_client_packages` | Package and service tasks/handlers. |
+| `nut_monitor_deadtime_seconds`, `nut_monitor_finaldelay_seconds`, `nut_monitor_hostsync_seconds` | `upsmon.conf`; current primary/Proxmox group values override HOSTSYNC. `nut_monitor_shutdownexit` is an optional group setting. |
+| `nut_runtime_enabled`, `nut_runtime_dry_run`, `nut_runtime_version` | Coordinator service/key provisioning, rendered config, release path. |
+| `nut_runtime_ssh_user`, `nut_runtime_ssh_private_key_src`, `nut_runtime_ssh_public_key_src`, `nut_runtime_ssh_known_hosts_src` | Runtime SSH account and controller-side key/known-host sources. |
+| `nut_runtime_ssh_identity_file`, `nut_runtime_ssh_known_hosts_file`, `nut_runtime_wrapper`, `nut_runtime_state_file`, `nut_runtime_events_dir` | Rendered runtime paths; some also drive install/event tasks. These paths are coupled to hard-coded service, wrapper and tmpfiles paths; do not assume changing them alone relocates everything. |
+| `nut_test_mode`, `nut_test_shutdowncmd`, `nut_test_upssched_dir`, `nut_test_upssched_pipe`, `nut_test_upssched_lock`, `nut_test_upssched_onbatt_timer_seconds` | Test-mode monitor/scheduler configuration. This is not a substitute for an isolated test system. |
+| `nut_upssched_pipe`, `nut_upssched_lock`, `nut_upssched_cmd`, `nut_upssched_onbatt_timer_seconds`, `nut_upssched_shutdown_runtime_seconds`, `nut_upssched_shutdown_load_percent` | Scheduler config/callbacks and coordinator thresholds. Scheduler paths are coupled to installed directories and callback paths. |
+
+Removed unused defaults: `nut_monitor_hostsync_primary_seconds`,
+`nut_monitor_hostsync_secondary_seconds`, `nut_monitor_shutdownexit_primary`
+and `nut_monitor_shutdownexit_secondary`. The template instead consumes
+`nut_monitor_hostsync_seconds` and optional `nut_monitor_shutdownexit`.
+The shared HOSTSYNC default now covers inventories without a group override;
+the example retains its existing values, 180 seconds on the primary and 30 on
+Proxmox.
+
+Removed unused or duplicate inventory values: `nut_ups_host`,
+`nut_primary_user`, `nut_primary_password`, `nut_monitor_password`,
+`nut_admin_password`, `nut_qnap_admin_password`, the duplicate
+`nut_ups_serial` alias, and `enabled`, `dry_run`, `qnap_syslog_host`, and
+`qnap_syslog_port` inside `nut_runtime_config`. The account templates use
+the Vault names directly. The former duplicated runtime `ups_name` now comes
+from `nut_ups_name`.
+
+The runtime template normally builds `nodes` from `nut_secondary`, using each
+host's inventory name, `ansible_host`, `nut_wol_mac` and
+`nut_shutdown_rank`. For an existing custom inventory, an explicit
+`nut_runtime_config.nodes` list still takes precedence, as does an explicit
+`nut_runtime_config.ups_name`; avoid these overrides in new inventories to
+keep a single source of truth.
+
+## Policy and runtime SSH
+
+The example's 30-second battery grace, 300-second runtime threshold and 70%
+load threshold come from role defaults. The runtime starts normal shutdown
+when on battery after the grace period and either runtime is below the
+threshold or load is at/above its threshold. The 240-second emergency reserve,
+180-second guest shutdown budget after COMMIT, 50% minimum restore charge,
+120-second stable-online delay, boot timeout, cluster stability delay and
+retry interval are examples in `nut_runtime_config`, not UPS guarantees.
+Measure your own shutdown and boot times and leave appropriate battery reserve.
+The guest budget is **not** a deadline for the entire cluster to power off.
+
+The default runtime identity is `~/.ssh/id_nut_runtime` on the Ansible
+controller, with a matching `.pub`; it is copied to the primary only when
+runtime is enabled. It must work non-interactively as `nutcoord`.
+Provision a dedicated identity securely and protect its private key. The
+controller's `~/.ssh/known_hosts` is copied to the primary by default:
+verify node host-key fingerprints out of band and ensure entries use the
+PVE inventory names, because runtime SSH uses those names as `HostKeyAlias`
+while connecting to `ansible_host`. Never disable host-key checking.
+
+## Review before any deployment
+
+From the repository root, use the actual YAML inventory:
+
+```bash
+export ANSIBLE_CONFIG="$PWD/Ansible/homelab/ansible.cfg"
+ansible-inventory -i Ansible/homelab/inventories/hosts.yml --graph
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --syntax-check
+python3 -m unittest discover -s Ansible/homelab/playbooks/roles/nut/tests -v
+ansible-playbook -i localhost, Ansible/homelab/playbooks/roles/nut/tests/inventory.yml
+```
+
+These are local checks, not proof of correct host behavior. After configuring
+Vault, SSH and the hosts, review check mode on selected hosts before any
+deployment. Check mode may still connect to hosts and is not a substitute for
+a safe test environment; `--diff` or inventory output may expose credentials.
+Do not run a real UPS event or enable monitoring/coordinator automation until
+you have verified the NUT configuration, the native critical-battery path,
+SSH identities and host keys, PVE HA status parsing, Ceph per-OSD `noout`
+semantics, quorum behavior, WOL, and recovery under controlled conditions.

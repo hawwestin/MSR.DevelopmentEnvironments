@@ -1,5 +1,6 @@
 ---
-#  values common between Client/Secondary and Server/primary roles
+# Role defaults. Hardware-specific values below describe the example UPS;
+# override them in inventory for your own UPS.
 nut_server: false
 nut_mode: netclient
 nut_RUN_AS_USER: nut
@@ -12,7 +13,7 @@ nut_ups_driver: usbhid-ups
 nut_ups_port: auto
 nut_ups_vendor_id: '0764'
 nut_ups_product_id: '0601'
-nut_ups_serial: "{{ vault_nut_ups_serial }}" # replaced by vault variable in group_vars/all/vars.yml
+nut_ups_serial: "{{ vault_nut_ups_serial }}"
 nut_ups_description: CPS CP1600EPFCLCD
 nut_ups_maxretry: 3
 nut_ups_sdorder: -1
@@ -38,13 +39,10 @@ nut_runtime_state_file: /var/lib/nut-cluster/state.json
 nut_runtime_events_dir: /run/nut-cluster/events
 
 
-# upsmon.conf settings for hostsync and shutdownexit.
+# upsmon.conf settings. Group inventory overrides HOSTSYNC and SHUTDOWNEXIT.
 nut_monitor_deadtime_seconds: 15
 nut_monitor_finaldelay_seconds: 5
-nut_monitor_hostsync_primary_seconds: 15
-nut_monitor_hostsync_secondary_seconds: 120
-nut_monitor_shutdownexit_primary: "yes"
-nut_monitor_shutdownexit_secondary: "no"
+nut_monitor_hostsync_seconds: "{{ 15 if nut_server | bool else 120 }}"
 
 nut_test_mode: false
 nut_test_shutdowncmd: "/usr/bin/logger -t nut-test 'SHUTDOWNCMD invoked; shutdown suppressed'"
@@ -54,6 +52,7 @@ nut_upssched_pipe: /run/nut/upssched/upssched.pipe
 nut_upssched_lock: /run/nut/upssched/upssched.lock
 nut_upssched_cmd: /etc/nut/upssched-cmd
 nut_upssched_onbatt_timer_seconds: 30
+# Tune these thresholds to the actual UPS, load and shutdown time.
 nut_upssched_shutdown_runtime_seconds: 300
 nut_upssched_shutdown_load_percent: 70
 #  created and permission added in nut_common task

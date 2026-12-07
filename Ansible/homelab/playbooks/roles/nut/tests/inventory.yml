@@ -1,0 +1,76 @@
+---
+# Local-only integration test: ansible-playbook -i localhost, tests/inventory.yml
+- name: Exercise NUT inventory rendering
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../defaults/main.yml
+  tasks:
+    - name: Create example PVE inventory hosts in memory
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: nut_secondary
+        ansible_host: "{{ item.ip }}"
+        nut_wol_mac: "{{ item.mac }}"
+        nut_shutdown_rank: "{{ item.rank }}"
+      loop:
+        - {name: node1, ip: 192.0.2.1, mac: "02:00:00:00:00:01", rank: 2}
+        - {name: node2, ip: 192.0.2.2, mac: "02:00:00:00:00:02", rank: 1}
+
+    - name: Render configuration from host variables
+      ansible.builtin.set_fact:
+        rendered_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+      vars:
+        nut_ups_name: example-ups
+        nut_runtime_config: &runtime_base
+          ups_host: 127.0.0.1
+          min_restore_charge_percent: 50
+          ol_stable_seconds: 120
+          runtime_reserve_seconds: 240
+          shutdown_budget_seconds: 180
+          host_boot_timeout_seconds: 180
+          cluster_stable_seconds: 120
+          retry_interval_seconds: 15
+          wol_broadcast: 192.0.2.255
+          wol_port: 9
+
+    - name: Verify host-specific runtime settings
+      ansible.builtin.assert:
+        that:
+          - not rendered_runtime.enabled
+          - rendered_runtime.dry_run
+          - rendered_runtime.ups_name == 'example-ups'
+          - rendered_runtime.nodes | length == 2
+          - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='ip') | first == '192.0.2.1'
+          - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='mac') | first == '02:00:00:00:00:01'
+          - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='shutdown_rank') | first == 2
+
+    - name: Render legacy explicit node and UPS overrides
+      ansible.builtin.set_fact:
+        explicit_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+      vars:
+        nut_runtime_config: "{{ runtime_base | combine({'ups_name': 'legacy-ups', 'nodes': legacy_nodes}) }}"
+        runtime_base: *runtime_base
+        legacy_nodes:
+          - {name: legacy, ip: 192.0.2.3, mac: REPLACE, shutdown_rank: 3}
+
+    - name: Verify explicit overrides remain supported
+      ansible.builtin.assert:
+        that:
+          - explicit_runtime.ups_name == 'legacy-ups'
+          - "explicit_runtime.nodes == [{'name': 'legacy', 'ip': '192.0.2.3', 'mac': 'REPLACE', 'shutdown_rank': 3}]"
+
+    - name: Render server users with a custom monitor name
+      ansible.builtin.set_fact:
+        rendered_users: "{{ lookup('ansible.builtin.template', '../templates/upsd.users.j2') }}"
+      vars:
+        nut_monitor_user: custom-monitor
+        vault_nut_admin_password: example-only
+        vault_nut_monitor_password: example-only
+        vault_nut_qnap_admin_password: example-only
+
+    - name: Verify the monitor account uses the configured name
+      ansible.builtin.assert:
+        that:
+          - "'[custom-monitor]' in rendered_users"
