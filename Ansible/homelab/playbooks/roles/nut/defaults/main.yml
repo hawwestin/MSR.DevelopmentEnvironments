@@ -29,10 +29,10 @@ nut_runtime_enabled: false
 nut_runtime_dry_run: true
 nut_runtime_version: "1.0.0"
 nut_runtime_ssh_user: ansible_nut
-nut_runtime_ssh_private_key_src: "{{ lookup('env', 'HOME') }}/.ssh/id_nut_runtime"
+nut_runtime_ssh_private_key_src: "{{ lookup('env', 'HOME') }}/.ssh/id_ansible_nut"
 nut_runtime_ssh_public_key_src: "{{ nut_runtime_ssh_private_key_src }}.pub"
 nut_runtime_ssh_known_hosts_src: "{{ lookup('env', 'HOME') }}/.ssh/known_hosts"
-nut_runtime_ssh_identity_file: /etc/nut-cluster/ssh/id_nut_runtime
+nut_runtime_ssh_identity_file: /etc/nut-cluster/ssh/id_ansible_nut
 nut_runtime_ssh_known_hosts_file: /etc/nut-cluster/ssh/known_hosts
 nut_runtime_wrapper: /usr/local/sbin/nut-pve-control
 nut_runtime_state_file: /var/lib/nut-cluster/state.json
@@ -68,4 +68,3 @@ nut_server_packages:
 nut_client_packages:
   - nut-client
   - rsyslog
-

@@ -1,4 +1,5 @@
 default_ansible_become_pass: "{{ vault_bootstrap_root_password }}"
 # Replace with this node's WOL-capable NIC MAC and desired shutdown order.
-nut_wol_mac: REPLACE
-nut_shutdown_rank: 1
+# Recomended to use motherboard NIC MAC address for WOL if available
+nut_wol_mac: 50:9a:4c:41:18:b8
+nut_shutdown_rank: 2

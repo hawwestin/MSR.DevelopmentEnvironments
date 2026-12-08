@@ -54,3 +54,4 @@
     automation_expected_user: ansible_nut
     automation_expected_user_ssh_key: ~/.ssh/id_ansible_nut
     bootstrap_user_sudo: false
+    

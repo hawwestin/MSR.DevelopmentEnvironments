@@ -35,3 +35,27 @@ eval "$(ssh-agent -s)"
 ssh-add "~/.ssh/id_ansible"
 ssh-add -l
 ```
+
+## check if your Known_host trust
+```bash
+ssh-keygen -F pve2
+ssh-keygen -F opti3040
+ssh-keygen -F opti3050
+```
+For a missing entry, first obtain its fingerprint independently on the Proxmox node's console:
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+Then, from WSL, connect using the inventory name as the host-key alias with correct ssh-key alias:
+```bash
+ssh -o HostKeyAlias=pve2 -o HostKeyAlgorithms=ssh-ed25519 ansible_mgr@192.168.50.5 -i ~/.ssh/id_rsa_windows
+ssh -o HostKeyAlias=opti3040 -o HostKeyAlgorithms=ssh-ed25519 ansible_mgr@192.168.50.6 -i ~/.ssh/id_rsa_windows
+ssh -o HostKeyAlias=opti3050 -o HostKeyAlgorithms=ssh-ed25519 ansible_mgr@192.168.50.7 -i ~/.ssh/id_rsa_windows
+
+# or with the full 
+ssh -i ~/.ssh/id_rsa_windows \
+  -o IdentitiesOnly=yes \
+  -o PasswordAuthentication=no \
+  -o HostKeyAlias=pve2 \
+  ansible_mgr@192.168.50.5
+```
