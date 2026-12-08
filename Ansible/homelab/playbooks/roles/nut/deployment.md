@@ -84,21 +84,8 @@ consumer, including references between defaults:
 | `nut_test_mode`, `nut_test_shutdowncmd`, `nut_test_upssched_dir`, `nut_test_upssched_pipe`, `nut_test_upssched_lock`, `nut_test_upssched_onbatt_timer_seconds` | Test-mode monitor/scheduler configuration. This is not a substitute for an isolated test system. |
 | `nut_upssched_pipe`, `nut_upssched_lock`, `nut_upssched_cmd`, `nut_upssched_onbatt_timer_seconds`, `nut_upssched_shutdown_runtime_seconds`, `nut_upssched_shutdown_load_percent` | Scheduler config/callbacks and coordinator thresholds. Scheduler paths are coupled to installed directories and callback paths. |
 
-Removed unused defaults: `nut_monitor_hostsync_primary_seconds`,
-`nut_monitor_hostsync_secondary_seconds`, `nut_monitor_shutdownexit_primary`
-and `nut_monitor_shutdownexit_secondary`. The template instead consumes
-`nut_monitor_hostsync_seconds` and optional `nut_monitor_shutdownexit`.
-The shared HOSTSYNC default now covers inventories without a group override;
-the example retains its existing values, 180 seconds on the primary and 30 on
-Proxmox.
 
-Removed unused or duplicate inventory values: `nut_ups_host`,
-`nut_primary_user`, `nut_primary_password`, `nut_monitor_password`,
-`nut_admin_password`, `nut_qnap_admin_password`, the duplicate
-`nut_ups_serial` alias, and `enabled`, `dry_run`, `qnap_syslog_host`, and
-`qnap_syslog_port` inside `nut_runtime_config`. The account templates use
-the Vault names directly. The former duplicated runtime `ups_name` now comes
-from `nut_ups_name`.
+
 
 The runtime template normally builds `nodes` from `nut_secondary`, using each
 host's inventory name, `ansible_host`, `nut_wol_mac` and
@@ -119,14 +106,43 @@ retry interval are examples in `nut_runtime_config`, not UPS guarantees.
 Measure your own shutdown and boot times and leave appropriate battery reserve.
 The guest budget is **not** a deadline for the entire cluster to power off.
 
-The default runtime identity is `~/.ssh/id_nut_runtime` on the Ansible
+The default runtime identity is `~/.ssh/id_ansible_nut` on the Ansible
 controller, with a matching `.pub`; it is copied to the primary only when
 runtime is enabled. It must work non-interactively as `nutcoord`.
 Provision a dedicated identity securely and protect its private key. The
-controller's `~/.ssh/known_hosts` is copied to the primary by default:
+controller's dedicated `~/.ssh/nut_known_hosts` is copied to the primary by default;
+the general SSH `~/.ssh/known_hosts` is not copied. For each node,
 verify node host-key fingerprints out of band and ensure entries use the
 PVE inventory names, because runtime SSH uses those names as `HostKeyAlias`
 while connecting to `ansible_host`. Never disable host-key checking.
+
+On the WSL controller, from the repository root, preview the keys and then
+enroll them under the inventory names (no SSH account password is needed):
+
+```bash
+python3 Ansible/homelab/enroll-host-keys.py --inventory Ansible/homelab/inventories/hosts.yml --group nut_secondary --inventory-alias --known-hosts "$HOME/.ssh/nut_known_hosts" --dry-run
+python3 Ansible/homelab/enroll-host-keys.py --inventory Ansible/homelab/inventories/hosts.yml --group nut_secondary --inventory-alias --known-hosts "$HOME/.ssh/nut_known_hosts"
+```
+
+Compare **every** displayed fingerprint against each node's console or another
+trusted source before confirming. For example, on a node's console use
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and use the equivalent
+file for each other displayed key type. The helper does not independently
+authenticate scanned keys. If a previously trusted key matches, additional
+key types are reported but not added. The helper refuses changed trusted keys
+or scans with no matching trusted key; investigate and handle legitimate
+rotations manually.
+Alias mode supports port 22 only, matching the current coordinator. A custom
+`nut_runtime_config.nodes` list must use matching inventory names and
+addresses or its host keys must be enrolled separately.
+
+The helper defaults to the controller's general `~/.ssh/known_hosts`, so
+always pass the coordinator's path using `--known-hosts`. If you override
+`nut_runtime_ssh_known_hosts_src`, use that path instead. Copying an existing
+entry into the dedicated file preserves its existing trust; it does not
+independently verify the key. After host keys change, reapply the relevant
+role when authorized to refresh the Pi's copy. The helper's default mode
+without `--inventory-alias` remains address-based for other Ansible uses.
 
 ## Review before any deployment
 

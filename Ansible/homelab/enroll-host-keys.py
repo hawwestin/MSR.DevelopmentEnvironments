@@ -18,10 +18,11 @@ Ansible. Start with a dry run to see which hosts and keys will be checked:
     python3 enroll-host-keys.py --dry-run
     python3 enroll-host-keys.py
     python3 enroll-host-keys.py --group new 
-    python3 enroll-host-keys.py --group new --inventory ../path/to/other/inventory.ini
+    python3 enroll-host-keys.py --group new --inventory ../path/to/other/inventory.yml
+    python3 enroll-host-keys.py --inventory inventories/hosts.yml --group nut_secondary --inventory-alias
 
-The script loads hosts with ``ansible-inventory --list``, then scans each
-unique ``ansible_host`` and SSH port with ``ssh-keyscan``. It displays the
+The script loads hosts with ``ansible-inventory --list``, then scans the
+``ansible_host`` and SSH port with ``ssh-keyscan``. It displays the
 SHA256 fingerprints for the scanned keys. Before confirming a new host, compare
 all displayed fingerprints with a trusted server console or administrator.
 For example, on a server console, display its Ed25519 fingerprint with:
@@ -32,29 +33,33 @@ Use the equivalent public-key file for RSA or ECDSA keys. The default group is
 ``new``; ``--group proxmox`` includes Proxmox nodes.
 
 Use ``--inventory PATH`` to select another Ansible inventory, or
-``--known-hosts PATH`` to select another known-hosts file (for example, when
-testing). This helper supports direct SSH connections; it does not support
-proxy/jump-host or host-key-alias settings.
+``--known-hosts PATH`` to select another known-hosts file. By default keys
+are recorded by connection address. ``--inventory-alias`` records each key
+under its inventory hostname instead, matching the NUT coordinator's
+HostKeyAlias. That mode requires port 22, which is the coordinator's port.
+This helper supports direct SSH connections, not proxy/jump-host settings.
 
-Existing matching keys are skipped. Changed or additional keys for an
-already-trusted endpoint are refused without changing its entries. Verify
-legitimate key rotations and review them manually. Unrelated known-hosts
-entries are preserved. A dry run never writes keys. Skipped confirmations and
-failed hosts produce a nonzero exit status. Do not run multiple instances at
-the same time against the same known-hosts file.
+Existing matching keys are skipped. Additional key types are not trusted or
+added automatically. Changed keys of a trusted type, or scans without a
+matching trusted key, are refused. Verify legitimate key rotations and review
+them manually. Unrelated known-hosts entries are preserved. A dry run never
+writes keys. Skipped confirmations and failed hosts produce a nonzero exit
+status. Do not run multiple instances at the same time against the same
+known-hosts file.
 """
 
 import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 
-def inventory_targets(inventory_data, group_name):
-    """Yield each unique SSH host and port in an inventory group.
+def inventory_targets(inventory_data, group_name, inventory_alias=False):
+    """Yield SSH targets, deduplicating endpoints only in address mode.
 
     Child groups are included. Hosts configured for a non-SSH connection are
     skipped. Each yielded tuple contains the inventory host name, connection
@@ -90,7 +95,15 @@ def inventory_targets(inventory_data, group_name):
             raise ValueError(f'Invalid SSH address for {inventory_host_name}')
         if not host_address or not 1 <= ssh_port <= 65535:
             raise ValueError(f'Invalid SSH endpoint for {inventory_host_name}')
-        if (host_address, ssh_port) not in unique_ssh_endpoints:
+        if inventory_alias:
+            if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', inventory_host_name):
+                raise ValueError(f'Invalid inventory host-key alias: {inventory_host_name}')
+            if ssh_port != 22:
+                raise ValueError(
+                    f'{inventory_host_name}: coordinator uses SSH port 22, not {ssh_port}'
+                )
+            yield inventory_host_name, host_address, ssh_port
+        elif (host_address, ssh_port) not in unique_ssh_endpoints:
             unique_ssh_endpoints.add((host_address, ssh_port))
             yield inventory_host_name, host_address, ssh_port
 
@@ -108,7 +121,7 @@ def key_pairs(known_hosts_text):
     return parsed_key_pairs
 
 
-def enroll(host_address, ssh_port, known_hosts_path, dry_run):
+def enroll(host_address, ssh_port, known_hosts_path, dry_run, host_key_alias=None):
     """Scan, verify, and optionally add keys for one SSH endpoint.
 
     Existing matching keys are accepted without changes. New keys are printed
@@ -120,7 +133,7 @@ def enroll(host_address, ssh_port, known_hosts_path, dry_run):
     only previewed in dry-run mode. Return False when the user skips it.
     Raise ValueError when scanning fails or trusted keys have changed.
     """
-    known_hosts_entry_name = (
+    known_hosts_entry_name = host_key_alias or (
         host_address if ssh_port == 22 else f'[{host_address}]:{ssh_port}'
     )
     key_scan_result = subprocess.run(
@@ -134,6 +147,11 @@ def enroll(host_address, ssh_port, known_hosts_path, dry_run):
     scanned_key_pairs = key_pairs(scanned_key_entries)
     if key_scan_result.returncode != 0 or not scanned_key_pairs:
         raise ValueError(f'No usable SSH scan for {known_hosts_entry_name}')
+    if host_key_alias:
+        scanned_key_entries = ''.join(
+            f'{known_hosts_entry_name} {key_type} {key}\n'
+            for key_type, key in sorted(scanned_key_pairs)
+        )
 
     existing_key_pairs = set()
     if known_hosts_path.exists():
@@ -148,16 +166,23 @@ def enroll(host_address, ssh_port, known_hosts_path, dry_run):
             raise ValueError(f'Cannot read known hosts for {known_hosts_entry_name}')
         existing_key_pairs = key_pairs(existing_key_scan.stdout)
     if existing_key_pairs:
-        if scanned_key_pairs <= existing_key_pairs:
-            print(f'{known_hosts_entry_name}: already trusted')
-            return True
-        raise ValueError(
-            f'{known_hosts_entry_name}: changed or additional keys; '
-            'known_hosts left unchanged. Verify the change through a trusted '
-            'console and review it manually.'
-            # The user must manually remove the old keys from known_hosts and re-run this script to add the new keys.
-            # ssh-keygen -R <host> -f <known_hosts_file>
-        )
+        trusted_types = {key_type for key_type, _ in existing_key_pairs}
+        scanned_trusted_types = {
+            pair for pair in scanned_key_pairs if pair[0] in trusted_types
+        }
+        if not scanned_trusted_types or not scanned_trusted_types <= existing_key_pairs:
+            raise ValueError(
+                f'{known_hosts_entry_name}: changed or unavailable trusted keys; '
+                'known_hosts left unchanged. Verify the keys through a trusted '
+                'console and review them manually.'
+            )
+        additional_types = sorted({key_type for key_type, _ in scanned_key_pairs}
+                                  - trusted_types)
+        print(f'{known_hosts_entry_name}: already trusted')
+        if additional_types:
+            print(f'{known_hosts_entry_name}: additional untrusted key types ignored: '
+                  f'{", ".join(additional_types)}')
+        return True
 
     with tempfile.NamedTemporaryFile(mode='w+', encoding='utf-8') as fingerprint_input_file:
         fingerprint_input_file.write(scanned_key_entries)
@@ -202,23 +227,34 @@ def main():
         default=Path.home() / '.ssh' / 'known_hosts',
     )
     argument_parser.add_argument('--dry-run', action='store_true')
+    argument_parser.add_argument(
+        '--inventory-alias', action='store_true',
+        help='Record keys under inventory names for the NUT coordinator (SSH port 22 only).',
+    )
 
     parsed_arguments = argument_parser.parse_args()
 
     try:
-        inventory_command_result = subprocess.run(
-            [
-                'ansible-inventory', '-i', str(parsed_arguments.inventory),
-                '--list',
-            ],
-            capture_output=True, text=True, check=True,
-        )
-        if inventory_command_result.stderr:
-            print(inventory_command_result.stderr, file=sys.stderr, end='')
+        # Inventory may contain decrypted secrets, so restrict and promptly remove the file.
+        with tempfile.TemporaryDirectory(prefix='ansible-inventory-') as temp_dir:
+            inventory_file = Path(temp_dir) / 'inventory.json'
+            inventory_file.touch(mode=0o600)
+            inventory_command_result = subprocess.run(
+                [
+                    'ansible-inventory', '-i', str(parsed_arguments.inventory),
+                    '--list', '--output', str(inventory_file),
+                ],
+                capture_output=True, text=True, check=True,
+            )
+            if inventory_command_result.stderr:
+                print(inventory_command_result.stderr, file=sys.stderr, end='')
+            with inventory_file.open(encoding='utf-8') as inventory_stream:
+                inventory_data = json.load(inventory_stream)
         host_targets = list(
             inventory_targets(
-                json.loads(inventory_command_result.stdout),
+                inventory_data,
                 parsed_arguments.group,
+                parsed_arguments.inventory_alias,
             )
         )
         if not host_targets:
@@ -234,6 +270,7 @@ def main():
                     ssh_port,
                     parsed_arguments.known_hosts.expanduser(),
                     parsed_arguments.dry_run,
+                    inventory_host_name if parsed_arguments.inventory_alias else None,
                 ) and all_hosts_succeeded
             except (OSError, ValueError, subprocess.CalledProcessError) as error:
                 print(str(error), file=sys.stderr)

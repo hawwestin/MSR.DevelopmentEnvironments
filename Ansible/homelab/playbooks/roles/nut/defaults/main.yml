@@ -31,7 +31,7 @@ nut_runtime_version: "1.0.0"
 nut_runtime_ssh_user: ansible_nut
 nut_runtime_ssh_private_key_src: "{{ lookup('env', 'HOME') }}/.ssh/id_ansible_nut"
 nut_runtime_ssh_public_key_src: "{{ nut_runtime_ssh_private_key_src }}.pub"
-nut_runtime_ssh_known_hosts_src: "{{ lookup('env', 'HOME') }}/.ssh/known_hosts"
+nut_runtime_ssh_known_hosts_src: "{{ lookup('env', 'HOME') }}/.ssh/nut_known_hosts"
 nut_runtime_ssh_identity_file: /etc/nut-cluster/ssh/id_ansible_nut
 nut_runtime_ssh_known_hosts_file: /etc/nut-cluster/ssh/known_hosts
 nut_runtime_wrapper: /usr/local/sbin/nut-pve-control

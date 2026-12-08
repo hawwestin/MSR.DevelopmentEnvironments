@@ -21,4 +21,6 @@ python3 Ansible/homelab/enroll-host-keys.py
 # enroll SSH host keys for the VMs
 python3 Ansible/homelab/enroll-host-keys.py --group new --inventory Ansible/homelab/inventories/inventory.yml --known-hosts "$HOME/.ssh/known_hosts"
 
+python3 Ansible/homelab/enroll-host-keys.py --inventory Ansible/homelab/inventories/hosts.yml --group nut_secondary --inventory-alias --known-hosts "$HOME/.ssh/nut_known_hosts" --dry-run
+
 ansible-playbook Ansible/homelab/playbooks/validate-ansible-access-passwordless.yml --limit new -e automation_validation_hosts=new 
