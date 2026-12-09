@@ -30,3 +30,7 @@ To use this role, include it in your playbook:
 **Assumptions:**
 * The target system uses apt (Debian/Ubuntu based).
 * A forward.conf.j2 template exists in the templates/ directory, which handles the specific log forwarding syntax.
+
+The rsyslog restart handler is skipped in check mode. On a first installation,
+check mode does not actually install the service, so it cannot validate the
+restart; a normal deployment still runs the handler and reports failures.

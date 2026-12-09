@@ -85,6 +85,11 @@ export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/vault-password
 
 ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit opti3040 --check --diff
 ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit proxmox --check --diff
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_primary --check --diff
 ```
+
+On a first install, check mode skips the coordinator release link and service
+state checks if their directory or unit does not yet exist. Review the
+reported skips; check mode cannot verify those changes until after installation.
 
 Do not run a non-check deployment without the user's explicit authorization.

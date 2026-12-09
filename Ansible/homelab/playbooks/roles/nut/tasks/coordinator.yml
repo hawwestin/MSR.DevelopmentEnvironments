@@ -42,6 +42,21 @@
     - manager.py
     - policy.py
 
+- name: Check whether coordinator release exists for check mode
+  ansible.builtin.stat:
+    path: "/opt/nut-runtime/{{ nut_runtime_version }}"
+  register: nut_coordinator_release
+  when: ansible_check_mode
+
+- name: Explain skipped release link check
+  ansible.builtin.debug:
+    msg: >-
+      Release directory does not exist yet; check mode cannot validate the
+      current-release link until after installation.
+  when:
+    - ansible_check_mode
+    - not nut_coordinator_release.stat.exists
+
 - name: Point coordinator current release to configured version
   ansible.builtin.file:
     src: "/opt/nut-runtime/{{ nut_runtime_version }}"
@@ -49,6 +64,7 @@
     state: link
     owner: root
     group: root
+  when: not ansible_check_mode or nut_coordinator_release.stat.exists
 
 - name: Install coordinator configuration
   ansible.builtin.template:
@@ -133,9 +149,25 @@
     - Reload systemd
     - Restart NUT coordinator
 
+- name: Check whether coordinator service unit exists for check mode
+  ansible.builtin.stat:
+    path: /etc/systemd/system/nut-cluster-manager.service
+  register: nut_coordinator_service_unit
+  when: ansible_check_mode
+
+- name: Explain skipped coordinator service check
+  ansible.builtin.debug:
+    msg: >-
+      Coordinator service unit does not exist yet; check mode cannot inspect
+      its enablement or runtime state until after installation.
+  when:
+    - ansible_check_mode
+    - not nut_coordinator_service_unit.stat.exists
+
 - name: Set coordinator service enablement and runtime state
   ansible.builtin.systemd:
     name: nut-cluster-manager.service
     daemon_reload: true
     enabled: "{{ nut_runtime_enabled | bool }}"
     state: "{{ 'started' if nut_runtime_enabled | bool else 'stopped' }}"
+  when: not ansible_check_mode or nut_coordinator_service_unit.stat.exists
