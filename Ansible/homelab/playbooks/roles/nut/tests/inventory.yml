@@ -7,6 +7,20 @@
   vars_files:
     - ../defaults/main.yml
   tasks:
+    - name: Render primary server listeners with a local monitor target
+      ansible.builtin.set_fact:
+        rendered_listeners: "{{ lookup('ansible.builtin.template', '../templates/upsd.conf.j2') }}"
+      vars:
+        nut_primary_ip: 192.0.2.10
+        nut_monitor_target_host: localhost
+
+    - name: Verify primary server listens locally and on the network
+      ansible.builtin.assert:
+        that:
+          - "'LISTEN 127.0.0.1 3493' in rendered_listeners"
+          - "'LISTEN 192.0.2.10 3493' in rendered_listeners"
+          - "'LISTEN localhost' not in rendered_listeners"
+
     - name: Create example PVE inventory hosts in memory
       ansible.builtin.add_host:
         name: "{{ item.name }}"

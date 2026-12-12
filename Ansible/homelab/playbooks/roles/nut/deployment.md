@@ -30,7 +30,9 @@ simulating any power event.
    set `nut_ups_name`, `wol_broadcast` and the policy values for your UPS and
    cluster. `ups_host: 127.0.0.1` assumes the coordinator and NUT server run
    on the same host. The Pi address is derived from the first primary host's
-   `ansible_host`; this example assumes exactly one primary.
+   `ansible_host`; this example assumes exactly one primary. The address must
+   be assigned to a network interface on the Pi: `upsd` listens on it and on
+   loopback, independently of the primary monitor's `localhost` target.
 4. Review the UPS hardware defaults in [defaults/main.yml](defaults/main.yml):
    the driver, USB vendor/product IDs and description describe the example
    CyberPower device. Override them for your hardware; provide the matching
