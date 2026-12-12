@@ -25,6 +25,8 @@ WOL does not work unless certain settings are configured on the target PC:
 *   **Operating System Configuration:**
     *   **Windows:** In Device Manager, go to the network adapter properties -> Advanced tab, and ensure settings like "Wake on Magic Packet" or "Wake on LAN" are enabled. You may also need to configure the power plan to allow wake-up events.
     *   **Linux:** Use `ethtool` (`sudo ethtool <interface> wol g`) to verify and set the WOL mode to 'g' (magic packet).
+        *   `ethtool enp2s0 | grep -i wake` 
+        *   expected : `Supports Wake-on: pumbg`  g = wak up by MagicPacket . d = disabled 
 *   **Network Configuration:** Ensure that the NIC's MAC address is correctly identified.
 
 ### 2. Sending the WOL Packet (From the remote machine)

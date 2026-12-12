@@ -71,6 +71,11 @@ generate real UPS events as a test. Event integration still needs a controlled,
 isolated NUT test environment.
 
 ## Deployment review
+Prepare trust ssh-key known-host file
+```bash
+python3 Ansible/homelab/enroll-host-keys.py --inventory Ansible/homelab/inventories/hosts.yml --group nut_secondary --inventory-alias --known-hosts "$HOME/.ssh/nut_known_hosts"
+```
+
 
 Only the user may run a deployment, after reviewing the diff. For a Proxmox
 check-mode review, start `ssh-agent`, add the passphrase-protected key, then
@@ -83,9 +88,9 @@ ssh-add ~/.ssh/id_rsa_windows
 export ANSIBLE_CONFIG="$PWD/Ansible/homelab/ansible.cfg"
 export ANSIBLE_VAULT_PASSWORD_FILE=~/.ansible/vault-password
 
-ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit opti3040 --check --diff
-ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit proxmox --check --diff
-ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_primary --check --diff
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit opti3040  --diff --check
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_secondary  --diff --check
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_primary  --diff --check
 ```
 
 On a first install, check mode skips the coordinator release link and service
