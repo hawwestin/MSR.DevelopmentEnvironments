@@ -4,8 +4,8 @@
 nut_ups_name: CBSups
 nut_monitor_user: upsmon
 # Keep disabled/dry-run until the deployment guide's safety checks are complete.
-nut_runtime_enabled: false
-nut_runtime_dry_run: true
+nut_runtime_enabled: true
+nut_runtime_dry_run: false
 nut_runtime_config:
   # Coordinator runs on the primary and reads the local NUT server.
   ups_host: 127.0.0.1
