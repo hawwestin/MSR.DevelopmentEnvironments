@@ -12,6 +12,19 @@
     group: root
     mode: "0644"
   notify: Restart rsyslog
+- name: Ensure rsyslog is running
+  ansible.builtin.systemd:
+    name: rsyslog
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+- name: Create journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
 - name: Enable persistent journal
   ansible.builtin.copy:
     dest: /etc/systemd/journald.conf.d/10-persistent.conf
