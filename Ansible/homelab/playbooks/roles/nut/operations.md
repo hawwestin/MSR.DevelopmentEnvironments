@@ -100,23 +100,31 @@ predict whether the UPS can support the load after hosts restart.
 
 - Verify recent backups and a manual recovery plan, including physical access
   to every node. Allow a maintenance window and expect service interruption.
+    - Done. PBS backup everynight
 - Ensure the Pi and network equipment remain powered and connected throughout
   shutdown and recovery. If testing loss of mains, interrupt only the UPS
   **input** supply, never its battery-backed output to the running cluster.
+    - Done, As planed.
 - Test WOL individually from the Pi to each fully shut-down host using the
   configured MAC and broadcast network. A packet sent from another device to
   one node does not validate the coordinator's path to all nodes.
+    - 3040 Done, 3050 Done , Pve2 toptone Done
 - Verify the coordinator's deployed configuration, SSH key and host-key
   trust, wrapper permissions, NUT telemetry, and service state. Review the
   behavior of every native `nut-monitor`, including its shutdown command.
+    - Test SSH key and host-key trust, wrapper permissions, every native `nut-monitor`, including its shutdown command
+      - 3040 TODO, 3050 TODO , toptone TODO
+    - Done On all hosts; NUT telemetry
 - Validate PVE HA status interpretation, Ceph per-OSD `noout` operations,
   quorum, guest shutdown and restoration, and the complete recovery sequence
   in a controlled environment before relying on live automation.
+    - Define Test plan, 
 - Review logs and durable state after any dry-run. Dry-run suppresses
   coordinator mutations, but it is not an isolated rehearsal: it still
   queries live systems and persists coordinator state. It does not suppress
   independent NUT monitor actions. Do not carry an unexamined test state
   into a real run.
+    - Define Test plan, what logs.
 
 Do not enable real automation solely to test a threshold. If a node fails to
 shut down or wake, or HA/Ceph health is unexpected, stop the test and use the
