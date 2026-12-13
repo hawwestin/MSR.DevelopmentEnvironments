@@ -16,8 +16,9 @@ class CoordinatorCheckModeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.release = self.root / "1.0.0"
-        self.link = self.root / "current"
+        self.runtime = self.root / "runtime"
+        self.release = self.runtime / "1.0.0"
+        self.link = self.runtime / "current"
         self.unit = self.root / "nut-cluster-manager.service"
         self.tasks = {}
         for task in TASKS_FILE.read_text().split("\n- name: "):
@@ -31,11 +32,25 @@ class CoordinatorCheckModeTests(unittest.TestCase):
         ).replace(
             "/opt/nut-runtime/current", str(self.link)
         ).replace(
+            "/opt/nut-runtime", str(self.runtime)
+        ).replace(
+            "/etc/nut-cluster", str(self.root / "etc")
+        ).replace(
+            "/var/lib/nut-cluster", str(self.root / "state")
+        ).replace(
             "/etc/systemd/system/nut-cluster-manager.service", str(self.unit)
         ).replace(
             "owner: root", f"owner: {getpass.getuser()}"
         ).replace(
             "group: root", f"group: {grp.getgrgid(os.getgid()).gr_name}"
+        ).replace(
+            "owner: \"{{ item.owner | default('nutcoord') }}\"",
+            f"owner: {getpass.getuser()}"
+        ).replace(
+            "group: \"{{ item.group | default('nutcoord') }}\"",
+            f"group: {grp.getgrgid(os.getgid()).gr_name}"
+        ).replace(
+            "group: nut,", f"group: {grp.getgrgid(os.getgid()).gr_name},"
         )
         playbook = self.root / "playbook.yml"
         playbook.write_text(
@@ -44,6 +59,7 @@ class CoordinatorCheckModeTests(unittest.TestCase):
             "  gather_facts: false\n"
             "  vars:\n"
             "    nut_runtime_enabled: false\n"
+            f"    nut_runtime_events_dir: {self.root / 'events'}\n"
             "  tasks:\n"
             + textwrap.indent(task_text, "    ") + "\n"
         )
@@ -71,7 +87,7 @@ class CoordinatorCheckModeTests(unittest.TestCase):
         self.assertFalse(self.link.exists())
 
     def test_existing_release_is_checked_and_installed_normally(self):
-        self.release.mkdir()
+        self.release.mkdir(parents=True)
         names = [
             "Check whether coordinator release exists for check mode",
             "Explain skipped release link check",
@@ -94,6 +110,21 @@ class CoordinatorCheckModeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("src file does not exist", result.stdout + result.stderr)
         self.assertFalse(self.link.exists())
+
+    def test_release_directories_are_traversable_and_repair_existing_permissions(self):
+        names = ["Create coordinator directories"]
+        result = self.run_tasks(names, check_mode=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for directory in (self.runtime, self.release):
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
+            directory.chmod(0o750)
+        result = self.run_tasks(names, check_mode=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for directory in (self.runtime, self.release):
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
+        result = self.run_tasks(names, check_mode=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("changed=0", result.stdout)
 
 
 if __name__ == "__main__":

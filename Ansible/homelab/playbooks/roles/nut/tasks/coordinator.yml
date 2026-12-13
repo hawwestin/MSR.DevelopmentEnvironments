@@ -25,7 +25,8 @@
     group: "{{ item.group | default('nutcoord') }}"
     mode: "{{ item.mode | default('0750') }}"
   loop:
-    - {path: "/opt/nut-runtime/{{ nut_runtime_version }}", owner: root, group: root}
+    - {path: /opt/nut-runtime, owner: root, group: root, mode: "0755"}
+    - {path: "/opt/nut-runtime/{{ nut_runtime_version }}", owner: root, group: root, mode: "0755"}
     - {path: /etc/nut-cluster, mode: "0750"}
     - {path: /etc/nut-cluster/ssh, mode: "0700"}
     - {path: /var/lib/nut-cluster}

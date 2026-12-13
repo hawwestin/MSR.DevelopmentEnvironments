@@ -1,7 +1,8 @@
 # NUT role
 
 For inventory setup, a variable audit, and deployment safety checks, see the
-[deployment guide](deployment.md).
+[deployment guide](deployment.md). For service checks, thresholds, and
+controlled-test prerequisites, see the [operations guide](operations.md).
 
 ## Homelab context
 

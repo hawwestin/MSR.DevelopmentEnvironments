@@ -1,5 +1,8 @@
 # NUT homelab configuration and deployment
 
+For operational checks and controlled-test prerequisites, see the
+[operations guide](operations.md).
+
 This is an educational example, **not a validated autonomous power system**.
 The inventory contains addresses and settings from one lab, not universal
 defaults. No real outage/recovery or PVE 9.2 HA/Ceph integration test has
@@ -24,8 +27,8 @@ simulating any power event.
 2. In [host_vars](../../../inventories/host_vars), create a directory for each
    PVE inventory name and set `nut_wol_mac` to the MAC address of its
    WOL-enabled NIC and `nut_shutdown_rank` to a positive integer (lower shuts
-   down first). The current `REPLACE` MACs are placeholders. Enable and test
-   WOL on each node and ensure the Pi can reach the broadcast network.
+   down    first). Replace any `REPLACE` MAC placeholders. Enable and test WOL on
+   each node and ensure the Pi can reach the broadcast network.
 3. Check [NUT group settings](../../../inventories/group_vars/all/nut_runtime.yml):
    set `nut_ups_name`, `wol_broadcast` and the policy values for your UPS and
    cluster. `ups_host: 127.0.0.1` assumes the coordinator and NUT server run
@@ -166,3 +169,11 @@ Do not run a real UPS event or enable monitoring/coordinator automation until
 you have verified the NUT configuration, the native critical-battery path,
 SSH identities and host keys, PVE HA status parsing, Ceph per-OSD `noout`
 semantics, quorum behavior, WOL, and recovery under controlled conditions.
+
+
+# Deployment
+Main content in general readme.md along this file. Make sure to add any relevant notes or updates. 
+```bash
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_secondary  --diff
+ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_primary  --diff
+```
