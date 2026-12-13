@@ -112,9 +112,10 @@ predict whether the UPS can support the load after hosts restart.
 - Verify the coordinator's deployed configuration, SSH key and host-key
   trust, wrapper permissions, NUT telemetry, and service state. Review the
   behavior of every native `nut-monitor`, including its shutdown command.
-    - Test SSH key and host-key trust, wrapper permissions, every native `nut-monitor`, including its shutdown command
-      - 3040 TODO, 3050 TODO , toptone TODO
-    - Done On all hosts; NUT telemetry
+    - Done on primary Test SSH key and host-key trust, 
+    - TODO on primary wrapper permissions,
+    - Done on secondary every native `nut-monitor`, including its shutdown command
+    - Done on primary NUT telemetry
 - Validate PVE HA status interpretation, Ceph per-OSD `noout` operations,
   quorum, guest shutdown and restoration, and the complete recovery sequence
   in a controlled environment before relying on live automation.
