@@ -116,17 +116,157 @@ predict whether the UPS can support the load after hosts restart.
     - TODO on primary wrapper permissions,
     - Done on secondary every native `nut-monitor`, including its shutdown command
     - Done on primary NUT telemetry
-- Validate PVE HA status interpretation, Ceph per-OSD `noout` operations,
+- Note: Ceph exposes `noout` only as a cluster-wide flag (`ceph osd dump` →
+  `flags_set`), so the wrapper reports and sets/clears it cluster-wide. If you
+  already run with `noout` set, the coordinator leaves it untouched.
+- Validate PVE HA status interpretation, Ceph `noout` operations,
   quorum, guest shutdown and restoration, and the complete recovery sequence
   in a controlled environment before relying on live automation.
-    - Define Test plan, 
-- Review logs and durable state after any dry-run. Dry-run suppresses
-  coordinator mutations, but it is not an isolated rehearsal: it still
-  queries live systems and persists coordinator state. It does not suppress
-  independent NUT monitor actions. Do not carry an unexamined test state
-  into a real run.
-    - Define Test plan, what logs.
+    - Test plan and read-only commands are below. Production HA/Ceph mutations
+      and end-to-end recovery remain unverified in an isolated environment.
+- Review the coordinator's local logs after a dry-run, and inspect durable
+  state before or after a real run. Dry-run suppresses coordinator mutations,
+  still queries live systems, and keeps its simulated state only in memory:
+  it does **not** save that state to disk. It does not suppress independent
+  NUT monitor actions. QNAP forwarding is a useful copy, not the source of
+  truth; review the Pi's journal first.
+    - Log and state commands are below. QNAP forwarding is a separate check.
 
 Do not enable real automation solely to test a threshold. If a node fails to
 shut down or wake, or HA/Ceph health is unexpected, stop the test and use the
 manual recovery plan rather than assuming automated recovery succeeded.
+
+### Cluster preflight and test plan
+
+Run these read-only commands on a Proxmox node before any test and save the
+results with the maintenance record. They show a point-in-time baseline; they
+do not test shutdown, `noout` mutation, HA disarm/re-arm, or recovery:
+
+```bash
+pvecm status
+pvesh get /cluster/status --output-format json
+ha-manager status --verbose
+ceph -s
+ceph quorum_status --format json
+ceph osd dump --format json
+pvesh get /cluster/resources --type vm --output-format json
+pvesh get /cluster/ha/resources --output-format json
+```
+
+Confirm Corosync quorum, all expected nodes online, Ceph `HEALTH_OK` and
+monitor quorum, expected per-OSD `noout` flags, and the guest/HA inventory.
+Compare the actual output with the data the coordinator uses; an output that
+looks healthy does not verify its parser. The restricted wrapper's
+`preflight`, `ha-status`, `ceph-osds`, and `guest-list` commands are also
+read-only, but invoking them through SSH is still a live-cluster query. To
+compare the installed wrapper's parsed view with the commands above, run on a
+Proxmox node:
+
+```bash
+sudo /usr/local/sbin/nut-pve-control preflight
+sudo /usr/local/sbin/nut-pve-control ha-status
+sudo /usr/local/sbin/nut-pve-control ceph-osds
+sudo /usr/local/sbin/nut-pve-control guest-list
+```
+
+The preflight should report `ok: true`, quorum, all nodes online, Ceph monitor
+quorum, `HEALTH_OK`, and no active migration or guest locks. Compare the OSD
+IDs/flags and guest/HA entries to the native command output. These checks test
+read/parse behavior only; they do not test how this cluster responds to
+shutdown or recovery.
+
+The repo's unit tests use fake PVE and UPS backends. Run them locally before
+deployment:
+
+```bash
+python3 -m unittest discover -s Ansible/homelab/playbooks/roles/nut/tests -v
+```
+
+To validate actual HA/Ceph command semantics and the full sequence, use an
+isolated test cluster with representative PVE/Ceph versions and disposable
+guests. Record expected initial and final HA state, every OSD's flags, guest
+states, node states, WOL arrivals, and recovery health. Do not manually issue
+`ceph osd ...`, `ha-manager crm-command ...`, guest start/stop, or host
+shutdown commands on the production cluster as a substitute for that test.
+A coordinator dry-run only logs the requested mutations; it does not prove
+that those mutations succeed or that recovery works.
+
+### Inspect coordinator logs, dry-run, and state
+
+The coordinator writes its normal logs to the Pi's systemd journal. On the
+Pi, watch or inspect them with:
+
+```bash
+journalctl -u nut-cluster-manager --since "30 minutes ago" --no-pager
+journalctl -u nut-cluster-manager -f
+```
+
+check config
+```bash
+sudo -A python3 -c 'import json; c=json.load(open("/etc/nut-cluster/runtime.json")); print({k:c[k] for k in ("enabled", "dry_run", "policy")})'
+```
+
+For a dry-run, first verify the **deployed** runtime config says
+`enabled: true` and `dry_run: true`, verify native `nut-monitor` behavior, and
+confirm the cluster is healthy. Do **not** create a real UPS outage just to
+exercise dry-run on a production cluster: it will not shut down hosts, but it
+also will not protect them from battery depletion. Use the fake-backend unit
+tests or an isolated test system for a triggered dry-run. Never change to
+`dry_run: false` merely to see if the path works. Expected journal evidence
+includes UPS events and state transitions, preflight results, and
+`DRY-RUN: ...` messages for intended mutations. No such log proves that the
+underlying mutation would succeed.
+
+Dry-run's in-memory simulated phase is not written to the state file. The
+file may be absent, or it may still contain an older state from a previous
+non-dry-run execution. Inspect a compact summary without dumping the entire
+file:
+
+```bash
+sudo -A python3 -c '
+import json
+from pathlib import Path
+p = Path("/var/lib/nut-cluster/state.json")
+if not p.exists():
+    print("state file absent")
+else:
+    state = json.loads(p.read_text())
+    transaction = state.get("transaction")
+    keys = ("committed", "emergency", "last_error", "noout_added", "unconfirmed_guests")
+    print({
+        "phase": state.get("phase"),
+        "onbatt_since": state.get("onbatt_since"),
+        "transaction": {key: transaction.get(key) for key in keys} if transaction else None,
+    })
+'
+```
+
+Before any real run, confirm whether that durable state is current and
+understand any non-`RUNNING` phase or transaction. Do not delete or edit the
+state file to force a desired phase. If it is unexpected, keep the service
+stopped and investigate before continuing.
+
+### QNAP syslog forwarding check
+
+Remote syslog is separate from coordinator state and is not required for
+shutdown/recovery. To check forwarding from the Pi, first validate the
+configuration and service:
+
+```bash
+sudo -A rsyslogd -N1
+systemctl is-active rsyslog
+journalctl -u rsyslog --since "30 minutes ago" --no-pager
+```
+
+Then send a uniquely tagged test message from the Pi and find that exact tag
+in the QNAP syslog viewer. This specifically tests rsyslog forwarding; it
+does not review coordinator behavior:
+
+```bash
+logger -p user.notice -t nut-syslog-test "forwarding-check-$(date -Is)"
+```
+
+This verifies the test message path; it does not prove every coordinator
+message arrived. The Pi journal remains authoritative if the QNAP is
+unreachable. The role filters configured sudo/cron session noise from remote
+forwarding, but should forward the coordinator's service logs.

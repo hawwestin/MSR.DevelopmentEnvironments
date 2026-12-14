@@ -185,11 +185,11 @@ def get_preflight() -> Dict[str, Any]:
     ceph = get_ceph_status()
     nodes = get_cluster_nodes()
     guests = get_guests()
-    tasks = run_json(
-        ["pvesh", "get", "/cluster/tasks", "--limit", "100", "--output-format", "json"]
-    )
+    # /cluster/tasks has no server-side limit option; keep only recent entries.
+    tasks = run_json(["pvesh", "get", "/cluster/tasks", "--output-format", "json"])
     if not isinstance(tasks, list):
         raise ControlError("Cluster task inventory did not return an array")
+    tasks = tasks[:100]
     migration_types = {"qmigrate", "vzmigrate", "qmigrateall"}
     migrations = [
         task for task in tasks
@@ -232,27 +232,21 @@ def get_osds() -> List[Dict[str, Any]]:
     osds = osd_map.get("osds")
     if not isinstance(osds, list):
         raise ControlError("Ceph OSD map has no OSD list")
-    result = []
-    for osd in osds:
-        flags = osd.get("flags")
-        if isinstance(flags, str):
-            flag_set = set(flags.replace(",", " ").split())
-        elif isinstance(flags, list):
-            flag_set = set(flags)
-        else:
-            raise ControlError(
-                "Ceph did not expose per-OSD flags; refusing to alter noout"
-            )
-        result.append({"id": int(osd["osd"]), "noout": "noout" in flag_set})
-    return result
+    # Ceph's osd dump exposes only the cluster-wide flag set, so noout is
+    # reported identically for every OSD.
+    flags = osd_map.get("flags_set")
+    if not isinstance(flags, list):
+        flags = str(osd_map.get("flags", "")).replace(",", " ").split()
+    noout = "noout" in flags
+    return [{"id": int(osd["osd"]), "noout": noout} for osd in osds]
 
 
 def get_ha_status() -> Dict[str, Any]:
     output = run_command(["ha-manager", "status", "--verbose"])
     lower_output = output.lower()
-    if "disarmed" in lower_output:
+    if "fencing disarmed" in lower_output or "disarmed" in lower_output:
         return {"disarmed": True, "status": output}
-    if "crm is running" in lower_output or "crm_state" in lower_output:
+    if "fencing armed" in lower_output:
         return {"disarmed": False, "status": output}
     raise ControlError("Could not determine whether the HA stack is disarmed")
 
@@ -316,8 +310,8 @@ def dispatch(arguments: List[str]) -> Dict[str, Any]:
         osd_id = params[0]
         if not re.fullmatch(r"[0-9]{1,6}", osd_id):
             raise ControlError("Invalid OSD ID")
-        action = "add-noout" if verb == "ceph-set-noout" else "rm-noout"
-        run_command(["ceph", "osd", action, "osd.{}".format(osd_id)])
+        action = "set" if verb == "ceph-set-noout" else "unset"
+        run_command(["ceph", "osd", action, "noout"])
         return {"requested": True, "osd": osd_id}
     if verb == "shutdown-local" and not params:
         run_command(["/sbin/shutdown", "-h", "now"], timeout=5)
