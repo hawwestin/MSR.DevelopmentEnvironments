@@ -91,6 +91,7 @@ consumer, including references between defaults:
 | `nut_coordinator_ssh_user`, `nut_coordinator_ssh_private_key_src`, `nut_coordinator_ssh_public_key_src`, `nut_coordinator_ssh_known_hosts_src` | Runtime SSH account and controller-side key/known-host sources. |
 | `nut_coordinator_ssh_identity_file`, `nut_coordinator_ssh_known_hosts_file`, `nut_coordinator_wrapper`, `nut_coordinator_state_file`, `nut_coordinator_events_dir` | Rendered runtime paths; some also drive install/event tasks. These paths are coupled to hard-coded service, wrapper and tmpfiles paths; do not assume changing them alone relocates everything. |
 | `nut_test_shutdowncmd`, `nut_test_upssched_dir`, `nut_test_upssched_pipe`, `nut_test_upssched_lock`, `nut_test_upssched_onbatt_timer_seconds` | Test-mode monitor/scheduler configuration controlled by `nut_monitor_test_mode`. This is not a substitute for an isolated test system. |
+| `nut_local_fallback_enabled`, `nut_local_fallback_runtime_seconds` | Opt-in secondary local shutdown timer and independently configurable runtime threshold. The timer also requires `nut_monitor_enabled`; see the [operations guide](operations.md#independent-local-runtime-fallback). |
 | `nut_upssched_pipe`, `nut_upssched_lock`, `nut_upssched_cmd`, `nut_upssched_onbatt_timer_seconds`, `nut_upssched_shutdown_runtime_seconds`, `nut_upssched_shutdown_load_percent` | Scheduler config/callbacks and coordinator thresholds. Scheduler paths are coupled to installed directories and callback paths. |
 
 

@@ -10,6 +10,14 @@
       The NUT role currently supports Debian-family hosts and requires
       nut_server to match nut_mode.
 
+- name: Validate local fallback runtime threshold
+  ansible.builtin.assert:
+    that:
+      - nut_local_fallback_runtime_seconds | string is match('^[0-9]{1,9}$')
+      - nut_local_fallback_runtime_seconds | int > 0
+    fail_msg: Local fallback runtime threshold must be a positive integer in seconds.
+  when: not nut_server | bool
+
 - name: Check whether the NUT monitor unit is already installed
   ansible.builtin.stat:
     path: /lib/systemd/system/nut-monitor.service

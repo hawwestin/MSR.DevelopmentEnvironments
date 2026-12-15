@@ -30,6 +30,12 @@ Required Vault variables are `vault_nut_monitor_password`,
 `vault_nut_admin_password`, and `vault_nut_qnap_admin_password`; do not commit
 plaintext credentials.
 
+An independent local runtime fallback is available on secondary Proxmox hosts.
+It is **disabled by default** (`nut_local_fallback_enabled: false`). When
+explicitly enabled alongside the monitor, it can shut down a local host
+without coordinator approval; review the [operations guide](operations.md)
+before enabling it.
+
 The example inventory keeps `nut_monitor_enabled`, `nut_monitor_test_mode`,
 and `nut_coordinator_enabled` false, and `nut_coordinator_dry_run` true, in
 [nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml). Start
@@ -47,7 +53,7 @@ These settings protect different parts of the system; neither is a general
 | Setting | What it changes | What it does not change |
 | --- | --- | --- |
 | `nut_coordinator_dry_run` (default `true`) | The optional cluster coordinator. With `nut_coordinator_enabled: true`, it can evaluate events and report intended actions without carrying out coordinator mutations or saving its state. | It does not enable the coordinator, prevent Ansible from changing host configuration, or stop NUT's own `nut-monitor` from running its native shutdown behavior. |
-| `nut_monitor_test_mode` (default `false`) | The NUT monitor and scheduler configuration. When enabled, the generated monitor uses test values and a logger-only shutdown command; the callback reports events instead of requesting forced shutdown, and the scheduler uses separate test paths and a shorter timer. | It does not enable or disable `nut-monitor`, simulate a UPS, or protect the coordinator. `nut_monitor_enabled` controls the service separately. |
+| `nut_monitor_test_mode` (default `false`) | The NUT monitor and scheduler configuration. When enabled, the generated monitor uses test values and a logger-only shutdown command; the local fallback logs instead of shutting down, and the scheduler uses separate test paths and a shorter timer. | It does not enable or disable `nut-monitor`, simulate a UPS, or protect the coordinator. `nut_monitor_enabled` controls the service separately. |
 
 For a first check, use the local tests below: they do not contact or change the
 homelab. The inventory-rendering test checks generated configuration without

@@ -1,0 +1,10 @@
+{% set monitor_unit = nut_monitor_service if nut_monitor_service.endswith('.service') else nut_monitor_service ~ '.service' %}
+[Unit]
+Description=NUT local emergency runtime shutdown check
+After={{ monitor_unit }}
+
+[Service]
+Type=oneshot
+TimeoutStartSec=10s
+ExecCondition=/usr/bin/systemctl is-active --quiet {{ monitor_unit }}
+ExecStart=/etc/nut/upssched-cmd runtime-fallback

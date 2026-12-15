@@ -122,6 +122,26 @@
           - "'RUNTIME_THRESHOLD=\"321\"' in customized_callback"
           - "'LOAD_THRESHOLD=\"67\"' in customized_callback"
 
+    - name: Render local fallback configuration
+      ansible.builtin.set_fact:
+        rendered_fallback_callback: "{{ lookup('ansible.builtin.template', '../templates/upssched-cmd-client.sh.j2') }}"
+        rendered_fallback_service: "{{ lookup('ansible.builtin.template', '../templates/local-fallback.service.j2') }}"
+        rendered_fallback_timer: "{{ lookup('ansible.builtin.template', '../templates/local-fallback.timer.j2') }}"
+      vars:
+        nut_local_fallback_enabled: true
+        nut_local_fallback_runtime_seconds: 123
+        nut_monitor_target_host: 192.0.2.10
+        nut_ups_name: example-ups
+
+    - name: Verify local fallback settings
+      ansible.builtin.assert:
+        that:
+          - "'FALLBACK_THRESHOLD=123' in rendered_fallback_callback"
+          - "'example-ups@192.0.2.10' in rendered_fallback_callback"
+          - "'ExecCondition=/usr/bin/systemctl is-active --quiet nut-monitor.service' in rendered_fallback_service"
+          - "'ExecStart=/etc/nut/upssched-cmd runtime-fallback' in rendered_fallback_service"
+          - "'OnUnitInactiveSec=15s' in rendered_fallback_timer"
+
     - name: Render legacy explicit node and UPS overrides
       ansible.builtin.set_fact:
         explicit_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"

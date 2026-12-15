@@ -17,6 +17,10 @@
   ansible.builtin.include_tasks: proxmox_agent.yml
   when: not nut_server | bool
 
+- name: Configure local runtime fallback
+  ansible.builtin.include_tasks: local_fallback.yml
+  when: not nut_server | bool
+
 - name: Install autonomous coordinator on NUT Primary
   ansible.builtin.include_tasks: coordinator.yml
   when: nut_server | bool

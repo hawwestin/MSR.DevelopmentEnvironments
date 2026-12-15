@@ -1,8 +1,7 @@
 #!/bin/sh
 # Managed by Ansible
-# The scheduler must not treat the UPS LOWBATT flag as authoritative on its own.
-# Shutdown is only allowed after verifying that the system is actually on battery
-# and that the runtime/load thresholds indicate a real deficit.
+# The callback does not treat the UPS LOWBATT flag as authoritative on its own.
+# The independent local fallback requires on-battery status and critical runtime.
 
 RUNTIME_THRESHOLD="{{ nut_upssched_shutdown_runtime_seconds }}"
 LOAD_THRESHOLD="{{ nut_upssched_shutdown_load_percent }}"
@@ -34,6 +33,54 @@ log_event() {
     wall "$*"
 {% endif %}
 }
+
+if [ "${1:-}" = runtime-fallback ]; then
+{% if nut_local_fallback_enabled | bool %}
+    UPS_TARGET={{ (nut_ups_name ~ '@' ~ nut_monitor_target_host) | quote }}
+    FALLBACK_THRESHOLD={{ nut_local_fallback_runtime_seconds | int }}
+
+    if ! STATUS=$(upsc "$UPS_TARGET" ups.status 2>/dev/null); then
+        log_event "Local fallback: cannot read UPS status for $UPS_TARGET."
+        exit 1
+    fi
+    case " $STATUS " in
+        *' OB '*) ;;
+        *) exit 0 ;;
+    esac
+
+    if ! RUNTIME_RAW=$(upsc "$UPS_TARGET" battery.runtime 2>/dev/null); then
+        log_event "Local fallback: cannot read battery runtime for $UPS_TARGET."
+        exit 1
+    fi
+    if ! RUNTIME=$(read_uint "$RUNTIME_RAW") || [ "{% raw %}${#RUNTIME}{% endraw %}" -gt 9 ]; then
+        log_event "Local fallback: invalid battery runtime: $RUNTIME_RAW"
+        exit 1
+    fi
+
+    if [ "$RUNTIME" -le "$FALLBACK_THRESHOLD" ]; then
+        if ! STATUS=$(upsc "$UPS_TARGET" ups.status 2>/dev/null); then
+            log_event "Local fallback: cannot recheck UPS status for $UPS_TARGET."
+            exit 1
+        fi
+        case " $STATUS " in
+            *' OB '*) ;;
+            *) log_event "Local fallback: UPS is no longer on battery; shutdown cancelled."; exit 0 ;;
+        esac
+{% if nut_monitor_test_mode | bool %}
+        log_event "Test mode: local fallback threshold met; suppressing shutdown."
+{% else %}
+        log_event "Local fallback: on battery with ${RUNTIME}s remaining; requesting local shutdown."
+        if ! SHUTDOWN_OUTPUT=$(/usr/local/sbin/nut-pve-control shutdown-local 2>&1); then
+            log_event "Local fallback: shutdown request failed: $SHUTDOWN_OUTPUT"
+            exit 1
+        fi
+{% endif %}
+    fi
+{% else %}
+    log_event "Local fallback is disabled."
+{% endif %}
+    exit 0
+fi
 
 {% if nut_monitor_test_mode | bool %}
 STATUS="${NUT_TEST_UPS_STATUS:-$(upsc "$UPSNAME" ups.status 2>/dev/null || echo "UNKNOWN")}"
@@ -85,8 +132,7 @@ case "$1" in
 {% if nut_monitor_test_mode | bool %}
             log_event "Test mode: shutdown condition met; suppressing forced shutdown."
 {% else %}
-            # Danger zoone  until cluster coordination is implemented.
-            log_event "Shutdown condition met; FSD Forced shut down will be run soon."
+            log_event "Native NUT shutdown notification received; callback does not request FSD."
 {% endif %}
         else
             log_event "No shutdown triggered: runtime/load below approved policy."

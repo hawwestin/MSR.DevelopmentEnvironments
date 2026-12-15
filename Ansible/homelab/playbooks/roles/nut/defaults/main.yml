@@ -49,6 +49,10 @@ nut_monitor_test_mode: false
 nut_test_shutdowncmd: "/usr/bin/logger -t nut-test 'SHUTDOWNCMD invoked; shutdown suppressed'"
 nut_monitor_notifycmd: /usr/sbin/upssched
 
+# Independent, local-only last-resort shutdown on secondary hosts.
+nut_local_fallback_enabled: false
+nut_local_fallback_runtime_seconds: 240
+
 nut_upssched_pipe: /run/nut/upssched/upssched.pipe
 nut_upssched_lock: /run/nut/upssched/upssched.lock
 nut_upssched_cmd: /etc/nut/upssched-cmd

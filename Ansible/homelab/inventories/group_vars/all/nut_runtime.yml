@@ -11,6 +11,9 @@ nut_upssched_shutdown_runtime_seconds: 300
 nut_upssched_shutdown_load_percent: 70
 nut_test_upssched_onbatt_timer_seconds: 5
 
+# Independent local fallback; tune for the time each host needs to shut down.
+nut_local_fallback_runtime_seconds: 240
+
 # upsmon timings. HOSTSYNC differs by group; see the group variable references.
 nut_monitor_deadtime_seconds: 15
 nut_monitor_finaldelay_seconds: 5
@@ -23,7 +26,7 @@ nut_coordinator_config:
   # Example policy values: measure and tune these for your UPS and cluster.
   min_restore_charge_percent: 50
   ol_stable_seconds: 120
-  runtime_reserve_seconds: 240
+  runtime_reserve_seconds: 300
   shutdown_budget_seconds: 180
   host_boot_timeout_seconds: 180
   cluster_stable_seconds: 120

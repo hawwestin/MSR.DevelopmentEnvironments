@@ -10,6 +10,7 @@ The role configures a NUT server on the UPS-connected host and NUT clients on ot
 | `upsmon.conf.j2` | Yes | Yes | Defines the UPS monitor account, role, shutdown command, and event notifications. |
 | `upssched.conf.j2` | Yes | Yes | Maps UPS events to timers and callback commands. |
 | `upssched-cmd` | Yes | Yes | Handles scheduled events and checks UPS status, runtime, and load. It is rendered as a template so thresholds come from role defaults. |
+| `local-fallback.service.j2`, `local-fallback.timer.j2` | No | Yes | Root-run, opt-in local runtime check; the timer is enabled only with the monitor and fallback enabled. |
 | `ups.conf.j2` | Yes | No | Configures the physical UPS driver and the QNAP compatibility dummy UPS. |
 | `upsd.conf.j2` | Yes | No | Listens on localhost and the configured server address and port. |
 | `upsd.users.j2` | Yes | No | Defines the UPS monitor, administrator, and QNAP compatibility accounts. |
@@ -24,15 +25,29 @@ The role installs server packages on the server and client packages on clients. 
 
 `LOWBATT` is routed to the callback. A shutdown gate is met only when status contains `OB`, both runtime and load are valid non-negative integers, and either runtime is below its configured threshold or load is at or above its configured threshold. Missing or malformed readings fail closed. The callback currently logs a met gate but does not start cluster coordination or request FSD.
 
-`SHUTDOWN` also uses the same gate, but FSD is deliberately suppressed until the Proxmox HA and Ceph shutdown coordination has been implemented and approved.
+`SHUTDOWN` also uses the same logging gate. It does not request FSD or invoke
+the local fallback; upsmon's native shutdown decision is independent.
+
+When enabled, the separate timer invokes the client callback's
+`runtime-fallback` action as root. It checks the configured UPS for `OB` and
+valid runtime at or below `nut_local_fallback_runtime_seconds`, rechecks
+status, then invokes the local Proxmox shutdown wrapper. Missing telemetry
+blocks this action and is logged. Monitor test mode suppresses the request.
+Configure the coordinator's emergency reserve above the fallback threshold to
+give it an opportunity to act first. The fallback can still race the coordinator
+and bypass cluster preparation; see the
+[operations guide](../operations.md#independent-local-runtime-fallback).
 
 ## Current Service State
 
-The role explicitly stops and disables `nut-monitor` on managed hosts. It does not later start or enable that service, so monitor event processing is currently inactive even though its configuration files are deployed.
+The role enables and starts `nut-monitor` only when `nut_monitor_enabled` is
+true; otherwise it stops and disables it. The local fallback timer additionally
+requires `nut_local_fallback_enabled`, which defaults to false. Its service
+checks that the monitor is active before each invocation.
 
 On the server, the role enables and starts `nut-server`, and starts `nut-driver-enumerator` if its unit is present. On clients, any existing local `nut-server` and `nut-driver-enumerator` services are stopped and disabled.
 
-`nut_monitor_test_mode` defaults to `false`. When enabled, the generated monitor configuration has `MONITOR` power value `0` and a logger-only `SHUTDOWNCMD`; the callback logs to syslog and `wall` and suppresses the FSD request. Scheduler test events use separate runtime files and a five-second timer. This setting changes configuration only; `nut_monitor_enabled` separately controls whether the monitor service starts.
+`nut_monitor_test_mode` defaults to `false`. When enabled, the generated monitor configuration has `MONITOR` power value `0` and a logger-only `SHUTDOWNCMD`; the callback logs to syslog and `wall` and suppresses the local fallback shutdown. Scheduler test events use separate runtime files and a five-second timer. This setting changes configuration only; `nut_monitor_enabled` separately controls whether the monitor service starts.
 
 Do not enable `nut-monitor` or rely on its production shutdown behavior until the Proxmox HA and Ceph shutdown sequence is designed, reviewed, and explicitly approved.
 

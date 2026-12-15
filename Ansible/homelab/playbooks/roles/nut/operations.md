@@ -108,6 +108,43 @@ on-battery runtime at or below it bypasses normal preparation and commits
 best-effort shutdown. FSD also takes the emergency path. Do not raise this
 reserve merely to make a normal test start earlier.
 
+### Independent local runtime fallback
+
+The secondary Proxmox nodes have an optional last-resort local shutdown path,
+independent of the coordinator's SSH access. It is disabled by default. To
+enable it, set `nut_local_fallback_enabled: true` and
+`nut_monitor_enabled: true` for the intended nodes, after reviewing the
+effective inventory and local shutdown behavior. The root-run systemd timer
+checks the configured UPS on startup and then approximately every 15 seconds
+after a check completes; each check only runs while `nut-monitor` is active.
+
+The fallback requires `OB` status and a valid integer `battery.runtime` at or
+below `nut_local_fallback_runtime_seconds`, initially 240 seconds. It rechecks
+`OB` immediately before invoking `/usr/local/sbin/nut-pve-control
+shutdown-local`. Missing or invalid telemetry and failed shutdown requests
+are logged; telemetry failure does not itself trigger the fallback. A NUT
+server communication failure prevents this telemetry-based check from working.
+The existing upsmon native shutdown path remains independent and may still
+shut down the host on a critical UPS condition or FSD.
+
+Set the coordinator's `nut_coordinator_config.runtime_reserve_seconds` higher
+than `nut_local_fallback_runtime_seconds` to give it an opportunity to act
+first. The example inventory uses 300 and 240 seconds respectively: a
+60-second difference in reported runtime. Equal thresholds can cause the
+two paths to race. Even with a gap, runtime estimates can change suddenly,
+and polling, SSH, guest and host shutdowns take time; the difference does not
+guarantee the coordinator will finish first. In particular, the example
+180-second guest shutdown budget exceeds the 60-second gap.
+
+Local shutdown may interrupt guests and bypass coordinated HA/Ceph preparation.
+Size both thresholds and their gap for measured on-battery behavior, coordinator
+and host shutdown times, polling latency, and an adequate safety margin. A
+lower fallback threshold allows more time for coordination but leaves less
+runtime for local shutdown. Coordinator dry-run does **not** disable this fallback.
+`nut_monitor_test_mode: true` suppresses its shutdown request, but is not a
+substitute for an isolated test host and UPS. Review timer and monitor state
+before deployment or testing, and do not induce a real outage for these checks.
+
 For a future controlled test, an example normal threshold of 2100 seconds may
 trigger early if actual **on-battery** runtime remains below it. A mains
 reading of 1875 seconds does not guarantee that: UPS estimates and load can
