@@ -30,12 +30,12 @@ shutdown_condition_met() {
 
 log_event() {
     logger -t upssched-cmd "$*"
-{% if nut_test_mode | bool %}
+{% if nut_monitor_test_mode | bool %}
     wall "$*"
 {% endif %}
 }
 
-{% if nut_test_mode | bool %}
+{% if nut_monitor_test_mode | bool %}
 STATUS="${NUT_TEST_UPS_STATUS:-$(upsc "$UPSNAME" ups.status 2>/dev/null || echo "UNKNOWN")}"
 RUNTIME_RAW="${NUT_TEST_BATTERY_RUNTIME:-$(upsc "$UPSNAME" battery.runtime 2>/dev/null || true)}"
 LOAD_RAW="${NUT_TEST_UPS_LOAD:-$(upsc "$UPSNAME" ups.load 2>/dev/null || true)}"
@@ -82,7 +82,7 @@ case "$1" in
     shutdowncritical)
         log_event "Shutdown-critical notification received. status=$STATUS runtime=${RUNTIME}s load=${LOAD}%"
         if shutdown_condition_met; then
-{% if nut_test_mode | bool %}
+{% if nut_monitor_test_mode | bool %}
             log_event "Test mode: shutdown condition met; suppressing forced shutdown."
 {% else %}
             # Danger zoone  until cluster coordination is implemented.

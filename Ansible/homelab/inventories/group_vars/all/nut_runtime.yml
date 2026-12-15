@@ -3,10 +3,21 @@
 # The UPS name is an example; keep it consistent with the physical UPS.
 nut_ups_name: CBSups
 nut_monitor_user: upsmon
-# Keep disabled/dry-run until the deployment guide's safety checks are complete.
-nut_runtime_enabled: false
-nut_runtime_dry_run: true
-nut_runtime_config:
+
+# Tune these example thresholds to measured on-battery runtime and load.
+# They are shared by the coordinator and NUT scheduler callbacks.
+nut_upssched_onbatt_timer_seconds: 30
+nut_upssched_shutdown_runtime_seconds: 300
+nut_upssched_shutdown_load_percent: 70
+nut_test_upssched_onbatt_timer_seconds: 5
+
+# upsmon timings. HOSTSYNC differs by group; see the group variable references.
+nut_monitor_deadtime_seconds: 15
+nut_monitor_finaldelay_seconds: 5
+nut_monitor_primary_hostsync_seconds: 180
+nut_monitor_proxmox_hostsync_seconds: 30
+
+nut_coordinator_config:
   # Coordinator runs on the primary and reads the local NUT server.
   ups_host: 127.0.0.1
   # Example policy values: measure and tune these for your UPS and cluster.
@@ -17,6 +28,9 @@ nut_runtime_config:
   host_boot_timeout_seconds: 180
   cluster_stable_seconds: 120
   retry_interval_seconds: 15
+  # Maximum time for one SSH wrapper invocation, including the remote command.
+  ssh_timeout_seconds: 20
+  wol_retry_seconds: 10
   # Replace with the broadcast address of the WOL network.
   wol_broadcast: 192.168.50.255
   wol_port: 9

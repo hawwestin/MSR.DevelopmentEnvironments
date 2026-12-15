@@ -25,26 +25,27 @@ nut_monitor_shutdowncmd: "/sbin/shutdown -h +0"
 nut_monitor_service: nut-monitor
 nut_server_service: nut-server
 
-nut_runtime_enabled: false
-nut_runtime_dry_run: true
-nut_runtime_version: "1.0.0"
-nut_runtime_ssh_user: ansible_nut
-nut_runtime_ssh_private_key_src: "{{ lookup('env', 'HOME') }}/.ssh/id_ansible_nut"
-nut_runtime_ssh_public_key_src: "{{ nut_runtime_ssh_private_key_src }}.pub"
-nut_runtime_ssh_known_hosts_src: "{{ lookup('env', 'HOME') }}/.ssh/nut_known_hosts"
-nut_runtime_ssh_identity_file: /etc/nut-cluster/ssh/id_ansible_nut
-nut_runtime_ssh_known_hosts_file: /etc/nut-cluster/ssh/known_hosts
-nut_runtime_wrapper: /usr/local/sbin/nut-pve-control
-nut_runtime_state_file: /var/lib/nut-cluster/state.json
-nut_runtime_events_dir: /run/nut-cluster/events
+nut_coordinator_enabled: false
+nut_coordinator_dry_run: true
+nut_coordinator_version: "1.0.0"
+nut_coordinator_ssh_user: ansible_nut
+nut_coordinator_ssh_private_key_src: "{{ lookup('env', 'HOME') }}/.ssh/id_ansible_nut"
+nut_coordinator_ssh_public_key_src: "{{ nut_coordinator_ssh_private_key_src }}.pub"
+nut_coordinator_ssh_known_hosts_src: "{{ lookup('env', 'HOME') }}/.ssh/nut_known_hosts"
+nut_coordinator_ssh_identity_file: /etc/nut-cluster/ssh/id_ansible_nut
+nut_coordinator_ssh_known_hosts_file: /etc/nut-cluster/ssh/known_hosts
+nut_coordinator_wrapper: /usr/local/sbin/nut-pve-control
+nut_coordinator_state_file: /var/lib/nut-cluster/state.json
+nut_coordinator_events_dir: /run/nut-cluster/events
 
 
-# upsmon.conf settings. Group inventory overrides HOSTSYNC and SHUTDOWNEXIT.
+# Fallback timings. The example inventory centralizes its values in
+# group_vars/all/nut_runtime.yml; group inventory selects HOSTSYNC.
 nut_monitor_deadtime_seconds: 15
 nut_monitor_finaldelay_seconds: 5
 nut_monitor_hostsync_seconds: "{{ 15 if nut_server | bool else 120 }}"
 
-nut_test_mode: false
+nut_monitor_test_mode: false
 nut_test_shutdowncmd: "/usr/bin/logger -t nut-test 'SHUTDOWNCMD invoked; shutdown suppressed'"
 nut_monitor_notifycmd: /usr/sbin/upssched
 

@@ -28,7 +28,7 @@ class CoordinatorCheckModeTests(unittest.TestCase):
     def run_tasks(self, names, check_mode):
         task_text = "\n".join(self.tasks[name].rstrip() for name in names)
         task_text = task_text.replace(
-            "/opt/nut-runtime/{{ nut_runtime_version }}", str(self.release)
+            "/opt/nut-runtime/{{ nut_coordinator_version }}", str(self.release)
         ).replace(
             "/opt/nut-runtime/current", str(self.link)
         ).replace(
@@ -58,8 +58,8 @@ class CoordinatorCheckModeTests(unittest.TestCase):
             "  connection: local\n"
             "  gather_facts: false\n"
             "  vars:\n"
-            "    nut_runtime_enabled: false\n"
-            f"    nut_runtime_events_dir: {self.root / 'events'}\n"
+            "    nut_coordinator_enabled: false\n"
+            f"    nut_coordinator_events_dir: {self.root / 'events'}\n"
             "  tasks:\n"
             + textwrap.indent(task_text, "    ") + "\n"
         )

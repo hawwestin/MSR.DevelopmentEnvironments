@@ -33,4 +33,4 @@
   ansible.builtin.systemd:
     name: nut-cluster-manager.service
     state: restarted
-  when: nut_runtime_enabled | bool
+  when: nut_coordinator_enabled | bool

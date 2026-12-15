@@ -7,9 +7,10 @@ This is an educational example, **not a validated autonomous power system**.
 The inventory contains addresses and settings from one lab, not universal
 defaults. No real outage/recovery or PVE 9.2 HA/Ceph integration test has
 been completed. Recovery does not yet predict UPS runtime under the expected
-post-WOL load. Keep `nut_runtime_enabled: false` and
-`nut_runtime_dry_run: true` until these limitations are addressed and the
-complete system has been tested safely in your environment.
+post-WOL load. Keep the switches in
+[nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml) at
+their safe defaults until these limitations are addressed and the complete
+system has been tested safely in your environment.
 
 The role can change services and system configuration even with the
 coordinator disabled. `nut-monitor` can independently shut down a host on a
@@ -29,7 +30,9 @@ simulating any power event.
    WOL-enabled NIC and `nut_shutdown_rank` to a positive integer (lower shuts
    down    first). Replace any `REPLACE` MAC placeholders. Enable and test WOL on
    each node and ensure the Pi can reach the broadcast network.
-3. Check [NUT group settings](../../../inventories/group_vars/all/nut_runtime.yml):
+3. First review the service and safety switches in
+   [nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml).
+   Then check [NUT group settings](../../../inventories/group_vars/all/nut_runtime.yml):
    set `nut_ups_name`, `wol_broadcast` and the policy values for your UPS and
    cluster. `ups_host: 127.0.0.1` assumes the coordinator and NUT server run
    on the same host. The Pi address is derived from the first primary host's
@@ -55,7 +58,7 @@ simulating any power event.
    applies: its [defaults](../remote_syslog/defaults/main.yml) point to the
    example QNAP address. Set a suitable destination or adapt the playbook
    before running it. The unused QNAP fields formerly inside
-   `nut_runtime_config` did not configure syslog.
+   `nut_coordinator_config` did not configure syslog.
 7. Bootstrap `ansible_mgr` and the restricted `ansible_nut` Linux account
    and its sudo policy using the existing
    [PVE bootstrap playbook](../../bootstrap-ansible-pve.yml). The NUT role
@@ -69,7 +72,7 @@ override group variables and role defaults. Variables set directly on the
 role in [nut.yml](../../nut.yml), such as `nut_server` and `nut_mode`, take
 precedence over inventory values. Extra vars take still higher precedence.
 `group_vars/all` is visible to every inventory host; the coordinator is
-rendered only on the primary, but `nut_runtime_enabled` must also reach the
+rendered only on the primary, but `nut_coordinator_enabled` must also reach the
 secondaries to install their runtime public key.
 
 All remaining entries in [defaults/main.yml](defaults/main.yml) have a code
@@ -78,15 +81,16 @@ consumer, including references between defaults:
 | Default variables | Consumer / purpose |
 | --- | --- |
 | `nut_server`, `nut_mode` | Role selection, mode checks, `nut.conf`. |
-| `nut_RUN_AS_USER`, `nut_monitor_enabled`, `nut_monitor_target_host`, `nut_monitor_user`, `nut_monitor_role`, `nut_monitor_power_value`, `nut_monitor_minsupplies`, `nut_monitor_shutdowncmd`, `nut_monitor_notifycmd` | `upsmon.conf`, monitor service; user/role also configure `upsd.users`. |
+| `nut_monitor_enabled`, `nut_coordinator_enabled`, `nut_coordinator_dry_run`, `nut_monitor_test_mode` | Example inventory switches in [nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml). Role defaults provide fallbacks. These settings control different components; see the [role guide](readme.md#two-different-testing-switches). |
+| `nut_RUN_AS_USER`, `nut_monitor_target_host`, `nut_monitor_user`, `nut_monitor_role`, `nut_monitor_power_value`, `nut_monitor_minsupplies`, `nut_monitor_shutdowncmd`, `nut_monitor_notifycmd` | `upsmon.conf`, monitor service; user/role also configure `upsd.users`. |
 | `nut_server_port` | `upsd.conf` listener; the monitor template does not specify a non-default port, so a custom port needs further configuration. |
 | `nut_ups_name`, `nut_ups_driver`, `nut_ups_port`, `nut_ups_vendor_id`, `nut_ups_product_id`, `nut_ups_serial`, `nut_ups_description`, `nut_ups_maxretry`, `nut_ups_sdorder` | UPS driver configuration; name also selects the driver and monitor target. |
 | `nut_monitor_service`, `nut_server_service`, `nut_server_packages`, `nut_client_packages` | Package and service tasks/handlers. |
-| `nut_monitor_deadtime_seconds`, `nut_monitor_finaldelay_seconds`, `nut_monitor_hostsync_seconds` | `upsmon.conf`; current primary/Proxmox group values override HOSTSYNC. `nut_monitor_shutdownexit` is an optional group setting. |
-| `nut_runtime_enabled`, `nut_runtime_dry_run`, `nut_runtime_version` | Coordinator service/key provisioning, rendered config, release path. |
-| `nut_runtime_ssh_user`, `nut_runtime_ssh_private_key_src`, `nut_runtime_ssh_public_key_src`, `nut_runtime_ssh_known_hosts_src` | Runtime SSH account and controller-side key/known-host sources. |
-| `nut_runtime_ssh_identity_file`, `nut_runtime_ssh_known_hosts_file`, `nut_runtime_wrapper`, `nut_runtime_state_file`, `nut_runtime_events_dir` | Rendered runtime paths; some also drive install/event tasks. These paths are coupled to hard-coded service, wrapper and tmpfiles paths; do not assume changing them alone relocates everything. |
-| `nut_test_mode`, `nut_test_shutdowncmd`, `nut_test_upssched_dir`, `nut_test_upssched_pipe`, `nut_test_upssched_lock`, `nut_test_upssched_onbatt_timer_seconds` | Test-mode monitor/scheduler configuration. This is not a substitute for an isolated test system. |
+| `nut_monitor_deadtime_seconds`, `nut_monitor_finaldelay_seconds`, `nut_monitor_hostsync_seconds` | `upsmon.conf`; group settings select the primary/Proxmox HOSTSYNC values in `nut_runtime.yml`. `nut_monitor_shutdownexit` is an optional group setting. |
+| `nut_coordinator_version` | Coordinator release path. The coordinator switches are listed above; `nut_coordinator_dry_run` does not protect the native NUT monitor or make Ansible deployment a preview. |
+| `nut_coordinator_ssh_user`, `nut_coordinator_ssh_private_key_src`, `nut_coordinator_ssh_public_key_src`, `nut_coordinator_ssh_known_hosts_src` | Runtime SSH account and controller-side key/known-host sources. |
+| `nut_coordinator_ssh_identity_file`, `nut_coordinator_ssh_known_hosts_file`, `nut_coordinator_wrapper`, `nut_coordinator_state_file`, `nut_coordinator_events_dir` | Rendered runtime paths; some also drive install/event tasks. These paths are coupled to hard-coded service, wrapper and tmpfiles paths; do not assume changing them alone relocates everything. |
+| `nut_test_shutdowncmd`, `nut_test_upssched_dir`, `nut_test_upssched_pipe`, `nut_test_upssched_lock`, `nut_test_upssched_onbatt_timer_seconds` | Test-mode monitor/scheduler configuration controlled by `nut_monitor_test_mode`. This is not a substitute for an isolated test system. |
 | `nut_upssched_pipe`, `nut_upssched_lock`, `nut_upssched_cmd`, `nut_upssched_onbatt_timer_seconds`, `nut_upssched_shutdown_runtime_seconds`, `nut_upssched_shutdown_load_percent` | Scheduler config/callbacks and coordinator thresholds. Scheduler paths are coupled to installed directories and callback paths. |
 
 
@@ -95,19 +99,28 @@ consumer, including references between defaults:
 The runtime template normally builds `nodes` from `nut_secondary`, using each
 host's inventory name, `ansible_host`, `nut_wol_mac` and
 `nut_shutdown_rank`. For an existing custom inventory, an explicit
-`nut_runtime_config.nodes` list still takes precedence, as does an explicit
-`nut_runtime_config.ups_name`; avoid these overrides in new inventories to
+`nut_coordinator_config.nodes` list still takes precedence, as does an explicit
+`nut_coordinator_config.ups_name`; avoid these overrides in new inventories to
 keep a single source of truth.
 
 ## Policy and runtime SSH
 
-The example's 30-second battery grace, 300-second runtime threshold and 70%
-load threshold come from role defaults. The runtime starts normal shutdown
+Tune the example's NUT timing and threshold values together in
+[nut_runtime.yml](../../../inventories/group_vars/all/nut_runtime.yml). Role
+defaults remain as fallbacks for other inventories, and host/group overrides
+can take precedence. The example's 30-second battery grace, 300-second
+runtime threshold and 70% load threshold apply to both the coordinator and
+the secondary scheduler. The runtime starts normal shutdown
 when on battery after the grace period and either runtime is below the
 threshold or load is at/above its threshold. The 240-second emergency reserve,
 180-second guest shutdown budget after COMMIT, 50% minimum restore charge,
 120-second stable-online delay, boot timeout, cluster stability delay and
-retry interval are examples in `nut_runtime_config`, not UPS guarantees.
+retry interval are examples in `nut_coordinator_config`, not UPS guarantees.
+The SSH timeout covers the entire remote wrapper command, not just connection
+setup; longer PVE operations can time out even if they continue remotely. The
+WOL retry interval is separate from the coordinator's polling interval.
+The internal command timeouts, SSH connection options and service restart
+delay are implementation limits and are not configured in this inventory file.
 Measure your own shutdown and boot times and leave appropriate battery reserve.
 The guest budget is **not** a deadline for the entire cluster to power off.
 
@@ -138,12 +151,12 @@ key types are reported but not added. The helper refuses changed trusted keys
 or scans with no matching trusted key; investigate and handle legitimate
 rotations manually.
 Alias mode supports port 22 only, matching the current coordinator. A custom
-`nut_runtime_config.nodes` list must use matching inventory names and
+`nut_coordinator_config.nodes` list must use matching inventory names and
 addresses or its host keys must be enrolled separately.
 
 The helper defaults to the controller's general `~/.ssh/known_hosts`, so
 always pass the coordinator's path using `--known-hosts`. If you override
-`nut_runtime_ssh_known_hosts_src`, use that path instead. Copying an existing
+`nut_coordinator_ssh_known_hosts_src`, use that path instead. Copying an existing
 entry into the dedicated file preserves its existing trust; it does not
 independently verify the key. After host keys change, reapply the relevant
 role when authorized to refresh the Pi's copy. The helper's default mode

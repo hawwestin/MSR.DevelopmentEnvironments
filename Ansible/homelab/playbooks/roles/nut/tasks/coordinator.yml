@@ -26,16 +26,16 @@
     mode: "{{ item.mode | default('0750') }}"
   loop:
     - {path: /opt/nut-runtime, owner: root, group: root, mode: "0755"}
-    - {path: "/opt/nut-runtime/{{ nut_runtime_version }}", owner: root, group: root, mode: "0755"}
+    - {path: "/opt/nut-runtime/{{ nut_coordinator_version }}", owner: root, group: root, mode: "0755"}
     - {path: /etc/nut-cluster, mode: "0750"}
     - {path: /etc/nut-cluster/ssh, mode: "0700"}
     - {path: /var/lib/nut-cluster}
-    - {path: "{{ nut_runtime_events_dir }}", group: nut, mode: "0770"}
+    - {path: "{{ nut_coordinator_events_dir }}", group: nut, mode: "0770"}
 
 - name: Install coordinator Python modules
   ansible.builtin.copy:
     src: "{{ item }}"
-    dest: "/opt/nut-runtime/{{ nut_runtime_version }}/{{ item }}"
+    dest: "/opt/nut-runtime/{{ nut_coordinator_version }}/{{ item }}"
     owner: root
     group: root
     mode: "0755"
@@ -45,7 +45,7 @@
 
 - name: Check whether coordinator release exists for check mode
   ansible.builtin.stat:
-    path: "/opt/nut-runtime/{{ nut_runtime_version }}"
+    path: "/opt/nut-runtime/{{ nut_coordinator_version }}"
   register: nut_coordinator_release
   when: ansible_check_mode
 
@@ -60,7 +60,7 @@
 
 - name: Point coordinator current release to configured version
   ansible.builtin.file:
-    src: "/opt/nut-runtime/{{ nut_runtime_version }}"
+    src: "/opt/nut-runtime/{{ nut_coordinator_version }}"
     dest: /opt/nut-runtime/current
     state: link
     owner: root
@@ -102,41 +102,41 @@
     path: "{{ item.path }}"
   delegate_to: localhost
   become: false
-  register: nut_runtime_key_sources
+  register: nut_coordinator_key_sources
   loop:
-    - {path: "{{ nut_runtime_ssh_private_key_src }}"}
-    - {path: "{{ nut_runtime_ssh_known_hosts_src }}"}
-  when: nut_runtime_enabled | bool
+    - {path: "{{ nut_coordinator_ssh_private_key_src }}"}
+    - {path: "{{ nut_coordinator_ssh_known_hosts_src }}"}
+  when: nut_coordinator_enabled | bool
 
 - name: Require coordinator SSH key and known-host sources
   ansible.builtin.assert:
     that:
-      - nut_runtime_key_sources.results | length == 2
-      - nut_runtime_key_sources.results | map(attribute='stat.exists') | min
+      - nut_coordinator_key_sources.results | length == 2
+      - nut_coordinator_key_sources.results | map(attribute='stat.exists') | min
     fail_msg: >-
       Runtime SSH is enabled but the dedicated private key or known_hosts file
       is missing on the Ansible controller.
-  when: nut_runtime_enabled | bool
+  when: nut_coordinator_enabled | bool
 
 - name: Install dedicated coordinator SSH identity
   ansible.builtin.copy:
-    src: "{{ nut_runtime_ssh_private_key_src }}"
-    dest: "{{ nut_runtime_ssh_identity_file }}"
+    src: "{{ nut_coordinator_ssh_private_key_src }}"
+    dest: "{{ nut_coordinator_ssh_identity_file }}"
     owner: nutcoord
     group: nutcoord
     mode: "0600"
   no_log: true
-  when: nut_runtime_enabled | bool
+  when: nut_coordinator_enabled | bool
   notify: Restart NUT coordinator
 
 - name: Install coordinator SSH known-hosts file
   ansible.builtin.copy:
-    src: "{{ nut_runtime_ssh_known_hosts_src }}"
-    dest: "{{ nut_runtime_ssh_known_hosts_file }}"
+    src: "{{ nut_coordinator_ssh_known_hosts_src }}"
+    dest: "{{ nut_coordinator_ssh_known_hosts_file }}"
     owner: nutcoord
     group: nutcoord
     mode: "0600"
-  when: nut_runtime_enabled | bool
+  when: nut_coordinator_enabled | bool
   notify: Restart NUT coordinator
 
 - name: Install coordinator systemd service
@@ -169,6 +169,6 @@
   ansible.builtin.systemd:
     name: nut-cluster-manager.service
     daemon_reload: true
-    enabled: "{{ nut_runtime_enabled | bool }}"
-    state: "{{ 'started' if nut_runtime_enabled | bool else 'stopped' }}"
+    enabled: "{{ nut_coordinator_enabled | bool }}"
+    state: "{{ 'started' if nut_coordinator_enabled | bool else 'stopped' }}"
   when: not ansible_check_mode or nut_coordinator_service_unit.stat.exists

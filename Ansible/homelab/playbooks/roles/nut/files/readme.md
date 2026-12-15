@@ -7,7 +7,7 @@ the Raspberry Pi.
 
 The coordinator uses strict SSH host-key checking. Its dedicated private key
 and known-hosts file are provisioned from the controller only when
-`nut_runtime_enabled` is explicitly enabled. Never disable host-key checking
+`nut_coordinator_enabled` is explicitly enabled. Never disable host-key checking
 or commit private keys, plaintext passwords, or decrypted Vault data.
 
 NUT account credentials belong in the inventory Vault file. Legacy

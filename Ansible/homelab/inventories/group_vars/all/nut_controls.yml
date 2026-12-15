@@ -1,0 +1,13 @@
+# Start here to choose how NUT services behave on managed hosts.
+# These inventory values override the reusable role defaults.
+
+# Keep the native UPS monitor stopped until its shutdown behavior is approved.
+nut_monitor_enabled: false
+
+# Test settings change generated monitor/scheduler config, not service state.
+nut_monitor_test_mode: false
+
+# The coordinator is optional. Dry-run only guards coordinator actions; it is
+# not an Ansible preview and does not change the native monitor behavior.
+nut_coordinator_enabled: false
+nut_coordinator_dry_run: true

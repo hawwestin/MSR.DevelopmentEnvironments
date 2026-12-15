@@ -5,6 +5,31 @@ See the [deployment guide](deployment.md) for setup and known limitations.
 Do not perform a real outage test until the prerequisites below have been
 verified on the actual cluster and a recovery plan is ready.
 
+## What the testing switches do
+
+`nut_coordinator_dry_run` and `nut_monitor_test_mode` apply to separate components:
+
+- `nut_coordinator_dry_run: true` tells the optional cluster coordinator not to
+  perform its cluster mutations or save state. It only matters when
+  `nut_coordinator_enabled: true`; it does not protect NUT's native monitor or
+  make an Ansible deployment a preview.
+- `nut_monitor_test_mode: true` renders test-oriented NUT monitor and scheduler
+  settings, including a logger-only shutdown command and separate scheduler
+  paths. It does not start or stop `nut-monitor`; that is controlled by
+  `nut_monitor_enabled`. If the monitor is running, it still communicates with
+  the configured UPS and can produce logs.
+
+Start with the local unit and inventory-rendering checks in the
+[role guide](readme.md#local-tests). For live event testing, use an
+isolated test host and UPS, review the rendered configuration and service state
+first, and follow the test procedure there. Never infer that a real UPS test is
+safe just because either switch is enabled.
+
+For the example inventory, the switches are grouped in
+[nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml).
+Review the deployed service state separately; changing inventory values does
+not show what is currently running on a host.
+
 ## Check the running system
 
 Inventory variables on the Ansible controller are not necessarily the
@@ -22,7 +47,8 @@ sudo -A python3 -c 'import json; c=json.load(open("/etc/nut-cluster/runtime.json
 configuration. An inactive coordinator cannot shut down or wake the cluster.
 An active coordinator with `dry_run: false` may make real changes. An active
 `nut-monitor` can independently invoke its configured shutdown command even
-when the coordinator is disabled or in dry-run.
+when the coordinator is disabled or `nut_coordinator_dry_run` is true. The
+coordinator setting does not affect that native monitor path.
 
 On the primary, inspect NUT telemetry and its listening addresses:
 
@@ -69,14 +95,15 @@ access may allow an automatically restarting service to start real automation.
 ## Shutdown and recovery settings
 
 The normal shutdown threshold is `nut_upssched_shutdown_runtime_seconds`
-in [defaults/main.yml](defaults/main.yml), not `runtime_reserve_seconds`.
+in [nut_runtime.yml](../../../inventories/group_vars/all/nut_runtime.yml), not
+`runtime_reserve_seconds`. The role defaults provide fallback values.
 While on battery, after `nut_upssched_onbatt_timer_seconds` (30 seconds by
 default), normal shutdown preparation starts if reported runtime is **below**
 the threshold or load is at least `nut_upssched_shutdown_load_percent`.
 Both runtime and load telemetry must be valid for this normal trigger.
 The coordinator polls periodically, so the transition is not instantaneous.
 
-`nut_runtime_config.runtime_reserve_seconds` is the emergency threshold:
+`nut_coordinator_config.runtime_reserve_seconds` is the emergency threshold:
 on-battery runtime at or below it bypasses normal preparation and commits
 best-effort shutdown. FSD also takes the emergency path. Do not raise this
 reserve merely to make a normal test start earlier.

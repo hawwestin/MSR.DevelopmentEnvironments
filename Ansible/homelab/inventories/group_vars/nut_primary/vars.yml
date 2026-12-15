@@ -4,4 +4,4 @@ nut_RUN_AS_USER: nut
 nut_monitor_shutdownexit: "yes"
 nut_monitor_target_host: "localhost"
 
-nut_monitor_hostsync_seconds: 180
+nut_monitor_hostsync_seconds: "{{ nut_monitor_primary_hostsync_seconds }}"

@@ -99,8 +99,8 @@ Przykładowy układ instalacji wynikający z obecnej roli:
 
 Rola `nut` wdraża na Pi koordynator Python, moduł polityki, handler zdarzeń,
 konfigurację JSON, plik systemd oraz dedykowany klucz SSH runtime. Wysyłanie
-WOL jest częścią koordynatora. `nut_runtime_enabled` domyślnie pozostaje
-wyłączone, a `nut_runtime_dry_run` włączone; wdrożenie tych plików nie oznacza
+WOL jest częścią koordynatora. `nut_coordinator_enabled` domyślnie pozostaje
+wyłączone, a `nut_coordinator_dry_run` włączone; wdrożenie tych plików nie oznacza
 zgody na uruchomienie automatyki.
 
 Obecna implementacja jest etapem developmentu, nie gotowym rozwiązaniem
@@ -119,7 +119,7 @@ elementów.
 - PVE runtime: lokalny Linux user `ansible_nut`, tworzony przez ogólny bootstrap hosta. Ma tylko SSH i `sudo -n /usr/local/sbin/nut-pve-control`; wrapper waliduje dozwolone operacje i argumenty. Nie ma `NOPASSWD: ALL`.
   - Rola `nut` instaluje wrapper i warunkowo dodaje klucz publiczny runtime
 - Prywatny klucz runtime Pi -> PVE jest osobny od klucza WSL -> hosty. WSL instaluje klucz publiczny na PVE i bezpiecznie dostarcza prywatny klucz runtime na Pi. Żaden klucz prywatny nie trafia do Git.
-  - Provisionowany warunkowo przez rolę `nut`, gdy `nut_runtime_enabled` jest włączone
+  - Provisionowany warunkowo przez rolę `nut`, gdy `nut_coordinator_enabled` jest włączone
 - Nie tworzyć `ansible_nut@pam` ani użytkownika PVE realm, jeśli nie jest potrzebny do API. To konto ma być zwykłym lokalnym użytkownikiem Linux.
   - not to do.
 

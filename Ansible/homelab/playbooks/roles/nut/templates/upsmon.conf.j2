@@ -117,7 +117,7 @@ RUN_AS_USER {{ nut_RUN_AS_USER }}
 # MONITOR su700@server.example.com 1 upsmon secretpass secondary
 # MONITOR myups@localhost 1 upsmon pass primary	# (or secondary)
 
-MONITOR {{ nut_ups_name }}@{{ nut_monitor_target_host }} {{ 0 if nut_test_mode | bool else nut_monitor_power_value }} {{ nut_monitor_user }} {{ vault_nut_monitor_password }} {{ nut_monitor_role }}
+MONITOR {{ nut_ups_name }}@{{ nut_monitor_target_host }} {{ 0 if nut_monitor_test_mode | bool else nut_monitor_power_value }} {{ nut_monitor_user }} {{ vault_nut_monitor_password }} {{ nut_monitor_role }}
 
 # --------------------------------------------------------------------------
 # MINSUPPLIES <num>
@@ -143,7 +143,7 @@ MONITOR {{ nut_ups_name }}@{{ nut_monitor_target_host }} {{ 0 if nut_test_mode |
 # THIS value trigger NATIVE NUT shutdown if the number of supplies that are receiving power is less than MINSUPPLIES.  
 # TL;DR ONE UPS on battery and low battery will be considered critical and will trigger shutdown if MINSUPPLIES is set to 1.
 
-MINSUPPLIES {{ 0 if nut_test_mode | bool else nut_monitor_minsupplies }}
+MINSUPPLIES {{ 0 if nut_monitor_test_mode | bool else nut_monitor_minsupplies }}
 
 # --------------------------------------------------------------------------
 # SHUTDOWNCMD "<command>"
@@ -160,7 +160,7 @@ MINSUPPLIES {{ 0 if nut_test_mode | bool else nut_monitor_minsupplies }}
 # such as posting a message with 'logger' or 'wall' or 'mailx'. Do be careful
 # to plug the UPS back into the wall in a timely fashion.
 
-SHUTDOWNCMD {{ (nut_test_shutdowncmd if nut_test_mode | bool else nut_monitor_shutdowncmd) | to_json }}
+SHUTDOWNCMD {{ (nut_test_shutdowncmd if nut_monitor_test_mode | bool else nut_monitor_shutdowncmd) | to_json }}
 
 # By default, the Secondary may log out of the NUT data server after initiating a local shutdown. 
 # For the Primary, the Secondary's disconnection signals that it can begin its own shutdown.

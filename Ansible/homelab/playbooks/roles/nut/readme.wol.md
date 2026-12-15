@@ -65,7 +65,7 @@ print(f"Magic packet sent to {target_mac}")
 #### C. Network Device/Server
 If you are using a dedicated server (like a Raspberry Pi or a dedicated automation server), you can set up a small service (e.g., using `cron` or a simple web API) that executes the `wakeonlan` command when triggered.
 
-### ⚠️ Important Considerations
+###  Important Considerations
 1.  **MAC Address:** You **must** know the target PC's MAC address. You can find this using `ip a` (Linux) or `ipconfig /all` (Windows).
 2.  **Network Segmentation:** If the remote machine and the target PC are on different subnets, the WOL packet must be forwarded by a router (usually by setting up specific port forwarding or allowing broadcast traffic across the subnet).
 3.  **Firewalls:** Ensure local firewalls on the remote sending machine are not blocking the necessary outgoing traffic.

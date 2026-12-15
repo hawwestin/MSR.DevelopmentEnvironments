@@ -11,7 +11,7 @@ case "$cmd" in
     ;;
 esac
 
-event_dir={{ nut_runtime_events_dir | quote }}
+event_dir={{ nut_coordinator_events_dir | quote }}
 if [ ! -d "$event_dir" ]; then
   /usr/bin/logger -p user.err -t upssched-cmd-server -- "event directory is unavailable"
   exit 1

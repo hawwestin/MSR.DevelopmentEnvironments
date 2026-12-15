@@ -30,11 +30,34 @@ Required Vault variables are `vault_nut_monitor_password`,
 `vault_nut_admin_password`, and `vault_nut_qnap_admin_password`; do not commit
 plaintext credentials.
 
-`nut_monitor_enabled` and `nut_runtime_enabled` default to `false`;
-`nut_runtime_dry_run` defaults to `true`. Enabling NUT monitoring does not
-enable the coordinator, and enabling the coordinator does not make it safe for
-production. Keep these defaults until the complete behavior has been safely
+The example inventory keeps `nut_monitor_enabled`, `nut_monitor_test_mode`,
+and `nut_coordinator_enabled` false, and `nut_coordinator_dry_run` true, in
+[nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml). Start
+there to review the service and safety switches. The role defaults remain
+fallbacks for other inventories. Enabling NUT monitoring does not enable the
+coordinator, and enabling the coordinator does not make it safe for
+production. Keep these values until the complete behavior has been safely
 tested on the actual hosts.
+
+### Two different testing switches
+
+These settings protect different parts of the system; neither is a general
+"make everything safe" switch:
+
+| Setting | What it changes | What it does not change |
+| --- | --- | --- |
+| `nut_coordinator_dry_run` (default `true`) | The optional cluster coordinator. With `nut_coordinator_enabled: true`, it can evaluate events and report intended actions without carrying out coordinator mutations or saving its state. | It does not enable the coordinator, prevent Ansible from changing host configuration, or stop NUT's own `nut-monitor` from running its native shutdown behavior. |
+| `nut_monitor_test_mode` (default `false`) | The NUT monitor and scheduler configuration. When enabled, the generated monitor uses test values and a logger-only shutdown command; the callback reports events instead of requesting forced shutdown, and the scheduler uses separate test paths and a shorter timer. | It does not enable or disable `nut-monitor`, simulate a UPS, or protect the coordinator. `nut_monitor_enabled` controls the service separately. |
+
+For a first check, use the local tests below: they do not contact or change the
+homelab. The inventory-rendering test checks generated configuration without
+deploying it. Use `nut_coordinator_dry_run` when exercising coordinator logic in a
+test environment; it only applies when the coordinator is enabled. Use
+`nut_monitor_test_mode` to inspect or test monitor/scheduler behavior in an
+isolated test setup. It can still read telemetry from the configured UPS and
+write logs, so it is not a substitute for an isolated test UPS and host.
+`ansible-playbook --check` is a separate Ansible preview and does not replace
+either setting.
 
 NUT daemons use the operating-system `nut` account/group. `ansible_mgr` is the
 provisioning identity; `ansible_nut` is the restricted Proxmox SSH account.
@@ -58,18 +81,29 @@ the callback. This is a point-in-time observation. Verify service state again
 before any test or deployment, and do not induce a UPS event until the user
 has reviewed the active monitor services.
 
-## Local coordinator tests
+## Local tests
 
-The focused unit tests use fake UPS/PVE backends and do not contact the
-homelab. Run them from the repository root:
+Start with these local checks from the repository root. The unit tests use
+fake UPS/PVE backends; the inventory-rendering test only renders configuration
+on localhost. Neither connects to or changes a homelab host:
 
 ```bash
 python3 -m unittest discover -s Ansible/homelab/playbooks/roles/nut/tests -v
+ansible-playbook -i localhost, Ansible/homelab/playbooks/roles/nut/tests/inventory.yml
 ```
 
-Do not manually create event files in the runtime spool on a live Pi or
-generate real UPS events as a test. Event integration still needs a controlled,
-isolated NUT test environment.
+For an isolated coordinator test, the test inventory needs
+`nut_coordinator_enabled: true` and `nut_coordinator_dry_run: true`; dry-run has no
+effect if the coordinator is disabled. For a monitor/scheduler configuration
+test, set `nut_monitor_test_mode: true` and leave `nut_monitor_enabled: false`
+to render and review the files without starting the service. Only on a
+separate test host with a test UPS should you consider enabling the monitor
+service. Confirm the shutdown command, monitor values, service state, and
+scheduler paths before generating any test event.
+
+Neither setting stops Ansible from applying host changes or makes a production
+UPS event safe. Do not manually create event files in the runtime spool on a
+live Pi or induce a real outage as a test.
 
 ## Deployment review
 Prepare trust ssh-key known-host file
