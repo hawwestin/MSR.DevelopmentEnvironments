@@ -390,11 +390,11 @@ class PveClient:
             raise CoordinatorError("PVE HA status response is invalid")
         return result
 
-    def set_osd_noout(self, osd_id: str) -> None:
-        self._run_any("ceph-set-noout", osd_id)
+    def set_cluster_noout(self) -> None:
+        self._run_any("ceph-set-noout")
 
-    def clear_osd_noout(self, osd_id: str) -> None:
-        self._run_any("ceph-clear-noout", osd_id)
+    def clear_cluster_noout(self) -> None:
+        self._run_any("ceph-clear-noout")
 
     def disarm_ha(self) -> None:
         self._run_any("ha-disarm-freeze")
@@ -452,9 +452,9 @@ class PveBackend(Protocol):
 
     def ha_status(self) -> Dict[str, Any]: ...
 
-    def set_osd_noout(self, osd_id: str) -> None: ...
+    def set_cluster_noout(self) -> None: ...
 
-    def clear_osd_noout(self, osd_id: str) -> None: ...
+    def clear_cluster_noout(self) -> None: ...
 
     def disarm_ha(self) -> None: ...
 
@@ -681,47 +681,34 @@ class Coordinator:
                 tx["ha_was_armed"] = not ha["disarmed"]
                 self._save()
 
-            current_osds = {
-                str(osd["id"]): osd["noout"]
-                for osd in self.pve.osds()
-            }
-            for osd in tx["snapshot"]["osds"]:
-                osd_id = str(osd["id"])
-                if osd["noout"]:
-                    continue
-                if osd_id not in current_osds:
-                    raise CoordinatorError(
-                        "OSD {} disappeared during pre-commit".format(osd_id)
-                    )
-                if current_osds[osd_id]:
-                    if (
-                        osd_id in tx["noout_intent"]
-                        and osd_id not in tx["noout_added"]
-                    ):
-                        tx["noout_added"].append(osd_id)
-                        tx["noout_intent"].remove(osd_id)
-                        self._save()
-                    continue
-                if osd_id not in tx["noout_intent"]:
-                    tx["noout_intent"].append(osd_id)
+            snapshot_osds = tx["snapshot"]["osds"]
+            if not snapshot_osds:
+                raise CoordinatorError("Ceph OSD inventory is empty")
+            snapshot_ids = {str(osd["id"]) for osd in snapshot_osds}
+            if not snapshot_ids.issubset(
+                {str(osd["id"]) for osd in self.pve.osds()}
+            ):
+                raise CoordinatorError("Ceph OSD inventory changed during pre-commit")
+
+            if not all(bool(osd["noout"]) for osd in snapshot_osds):
+                current_osds = self.pve.osds()
+                if not all(bool(osd["noout"]) for osd in current_osds):
+                    tx["noout_intent"] = ["cluster"]
                     self._save()
-                self._mutate(
-                    "set noout on OSD {}".format(osd_id),
-                    lambda osd_id=osd_id: self.pve.set_osd_noout(osd_id),
-                )
-                if not self.dry_run:
-                    current_osds = {
-                        str(item["id"]): item["noout"]
-                        for item in self.pve.osds()
-                    }
-                    if not current_osds.get(osd_id, False):
-                        raise CoordinatorError(
-                            "Ceph did not confirm noout on OSD {}".format(osd_id)
-                        )
-                if osd_id not in tx["noout_added"]:
-                    tx["noout_added"].append(osd_id)
-                tx["noout_intent"].remove(osd_id)
-                self._save()
+                    self._mutate(
+                        "set cluster-wide Ceph noout",
+                        self.pve.set_cluster_noout,
+                    )
+                    if not self.dry_run:
+                        if not all(
+                            bool(osd["noout"]) for osd in self.pve.osds()
+                        ):
+                            raise CoordinatorError(
+                                "Ceph did not confirm cluster-wide noout"
+                            )
+                    tx["noout_added"] = sorted(snapshot_ids, key=int)
+                    tx["noout_intent"] = []
+                    self._save()
 
             if tx["ha_was_armed"]:
                 ha = self.pve.ha_status()
@@ -800,32 +787,24 @@ class Coordinator:
         tx = self.state["transaction"]
         uncertain = set(tx["noout_intent"])
         owned = set(tx["noout_added"]) | uncertain
-        if not self.dry_run and owned:
+        if owned and not self.dry_run:
             current_osds = {
                 str(osd["id"]): osd["noout"]
                 for osd in self.pve.osds()
             }
-            for osd_id in sorted(owned, key=int, reverse=True):
-                if not current_osds.get(osd_id, False):
-                    tx["noout_added"] = [
-                        item for item in tx["noout_added"] if item != osd_id
-                    ]
-                    tx["noout_intent"] = [
-                        item for item in tx["noout_intent"] if item != osd_id
-                    ]
-                    continue
+            if any(current_osds.values()):
                 self._mutate(
-                    "clear transaction-owned noout on OSD {}".format(osd_id),
-                    lambda osd_id=osd_id: self.pve.clear_osd_noout(osd_id),
+                    "clear transaction-owned cluster-wide noout",
+                    self.pve.clear_cluster_noout,
                 )
+                tx["noout_added"] = []
+                tx["noout_intent"] = []
                 self._save()
-                return
-        for osd_id in sorted(owned, key=int, reverse=True):
-            if self.dry_run:
-                self._mutate(
-                    "clear transaction-owned noout on OSD {}".format(osd_id),
-                    lambda osd_id=osd_id: self.pve.clear_osd_noout(osd_id),
-                )
+        elif owned:
+            self._mutate(
+                "clear transaction-owned cluster-wide noout",
+                self.pve.clear_cluster_noout,
+            )
         if tx["ha_was_armed"]:
             ha = self.pve.ha_status()
             if ha["disarmed"]:
@@ -1204,28 +1183,22 @@ class Coordinator:
 
     def _finish_recovery(self) -> None:
         tx = self.state["transaction"]
+        if tx is None:
+            return
         try:
-            current_osds = {
-                str(osd["id"]): osd["noout"]
-                for osd in self.pve.osds()
-            }
-            for osd_id in sorted(
-                set(tx["noout_added"]) | set(tx["noout_intent"]),
-                key=int,
-            ):
-                if current_osds.get(osd_id, False):
+            owned = set(tx["noout_added"]) | set(tx["noout_intent"])
+            if owned:
+                current_osds = self.pve.osds()
+                if any(bool(osd["noout"]) for osd in current_osds):
                     self._mutate(
-                        "restore noout state on OSD {}".format(osd_id),
-                        lambda osd_id=osd_id: self.pve.clear_osd_noout(osd_id),
+                        "restore cluster-wide noout state",
+                        self.pve.clear_cluster_noout,
                     )
-                    if not self.dry_run and current_osds.get(osd_id, False):
-                        return
-                tx["noout_added"] = [
-                    item for item in tx["noout_added"] if item != osd_id
-                ]
-                tx["noout_intent"] = [
-                    item for item in tx["noout_intent"] if item != osd_id
-                ]
+                    if not self.dry_run:
+                        if any(bool(osd["noout"]) for osd in self.pve.osds()):
+                            return
+                tx["noout_added"] = []
+                tx["noout_intent"] = []
                 self._save()
             if tx["ha_was_armed"]:
                 if self.pve.ha_status()["disarmed"]:

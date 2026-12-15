@@ -288,8 +288,10 @@ def dispatch(arguments: List[str]) -> Dict[str, Any]:
     if verb == "self-test" and not params:
         return {"ok": True}
     if verb == "preflight" and not params:
+        # Long running operation to perform preflight checks ~30 seconds
         return get_preflight()
     if verb == "guest-list" and not params:
+        # Long running operation to fetch the list of guests ~20 seconds
         return get_guests()
     if verb == "ceph-osds" and not params:
         return get_osds()
@@ -297,6 +299,7 @@ def dispatch(arguments: List[str]) -> Dict[str, Any]:
         return get_ha_status()
     if verb == "ha-disarm-freeze" and not params:
         run_command(["ha-manager", "crm-command", "disarm-ha", "freeze"])
+        # This may take some time to propagate across the cluster ~10 seconds
         return {"requested": True}
     if verb == "ha-arm" and not params:
         run_command(["ha-manager", "crm-command", "arm-ha"])
@@ -306,13 +309,10 @@ def dispatch(arguments: List[str]) -> Dict[str, Any]:
         if guest_type not in ("qemu", "lxc") or not re.fullmatch(r"[1-9][0-9]{0,5}", vmid):
             raise ControlError("Invalid guest action arguments")
         return guest_action(verb, guest_type, vmid)
-    if verb in ("ceph-set-noout", "ceph-clear-noout") and len(params) == 1:
-        osd_id = params[0]
-        if not re.fullmatch(r"[0-9]{1,6}", osd_id):
-            raise ControlError("Invalid OSD ID")
+    if verb in ("ceph-set-noout", "ceph-clear-noout") and not params:
         action = "set" if verb == "ceph-set-noout" else "unset"
         run_command(["ceph", "osd", action, "noout"])
-        return {"requested": True, "osd": osd_id}
+        return {"requested": True, "scope": "cluster"}
     if verb == "shutdown-local" and not params:
         run_command(["/sbin/shutdown", "-h", "now"], timeout=5)
         return {"requested": True}

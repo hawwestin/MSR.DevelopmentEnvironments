@@ -64,17 +64,15 @@ class FakePve:
     def ha_status(self):
         return {"disarmed": self.disarmed}
 
-    def set_osd_noout(self, osd_id):
-        self.mutations.append(("set-noout", osd_id))
+    def set_cluster_noout(self):
+        self.mutations.append(("set-noout", "cluster"))
         for osd in self.osd_state:
-            if str(osd["id"]) == osd_id:
-                osd["noout"] = True
+            osd["noout"] = True
 
-    def clear_osd_noout(self, osd_id):
-        self.mutations.append(("clear-noout", osd_id))
+    def clear_cluster_noout(self):
+        self.mutations.append(("clear-noout", "cluster"))
         for osd in self.osd_state:
-            if str(osd["id"]) == osd_id:
-                osd["noout"] = False
+            osd["noout"] = False
 
     def disarm_ha(self):
         self.mutations.append(("disarm-ha",))
@@ -192,7 +190,7 @@ class CoordinatorTests(unittest.TestCase):
         self.coordinator._new_transaction(emergency=False)
         self.coordinator.tick(self.ups())
         self.assertEqual(self.coordinator.state["phase"], PHASE_PREPARING)
-        self.assertIn(("set-noout", "0"), self.pve.mutations)
+        self.assertIn(("set-noout", "cluster"), self.pve.mutations)
         self.assertIn(("disarm-ha",), self.pve.mutations)
 
         self.coordinator.tick(self.ups(status="OL"))
@@ -203,7 +201,7 @@ class CoordinatorTests(unittest.TestCase):
         self.coordinator.tick(self.ups(status="OL"))
 
         self.assertEqual(self.coordinator.state["phase"], PHASE_RUNNING)
-        self.assertIn(("clear-noout", "0"), self.pve.mutations)
+        self.assertIn(("clear-noout", "cluster"), self.pve.mutations)
         self.assertIn(("arm-ha",), self.pve.mutations)
 
     def test_emergency_preparation_records_ha_ownership(self):
