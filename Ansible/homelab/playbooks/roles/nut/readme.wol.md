@@ -92,6 +92,28 @@ actual network manager or boot configuration, then verify the setting again
 after a reboot. If `g` is not supported or does not stay enabled, consult the
 hardware, driver and firmware documentation.
 
+#### Persisting WOL with ifupdown
+
+**Proxmox** running on Dell OptiPlex nodes using ifupdown, adding a `post-up` command to the
+physical NIC's stanza in `/etc/network/interfaces` enabled WOL when the
+interface came up:
+
+```text
+iface enp2s0 inet manual
+        post-up /usr/sbin/ethtool -s enp2s0 wol g
+```
+
+Use the target's actual interface name and check the `ethtool` path with
+`command -v ethtool`. Add the `post-up` line to the existing stanza rather
+than replacing its other settings or creating a duplicate. This example
+applies only when ifupdown manages the interface; other network managers need
+their own persistence configuration.
+
+Network configuration changes can disconnect remote access. Review them and
+use a maintenance window and recovery access rather than restarting the
+interface over your only SSH connection. After the interface comes up, and
+again after a reboot, verify `Wake-on: g` with the `ethtool` check above.
+
 ### Windows target (optional)
 
 In Device Manager, open the wired network adapter's properties. Depending on
