@@ -7,10 +7,10 @@ This is an educational example, **not a validated autonomous power system**.
 The inventory contains addresses and settings from one lab, not universal
 defaults. No real outage/recovery or PVE 9.2 HA/Ceph integration test has
 been completed. Recovery does not yet predict UPS runtime under the expected
-post-WOL load. Keep the switches in
-[nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml) at
-their safe defaults until these limitations are addressed and the complete
-system has been tested safely in your environment.
+post-WOL load. Review the switches in
+[nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml) and
+the [post-deployment test runbook](test-deployed.md); test settings do not
+provide normal automatic shutdown protection.
 
 The role can change services and system configuration even with the
 coordinator disabled. `nut-monitor` can independently shut down a host on a
@@ -191,3 +191,7 @@ Main content in general readme.md along this file. Make sure to add any relevant
 ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_secondary  --diff
 ansible-playbook -i Ansible/homelab/inventories/hosts.yml Ansible/homelab/playbooks/nut.yml --limit nut_primary  --diff
 ```
+# Next readme
+For test deployment see [test-deployed.md](test-deployed.md)
+
+For operational checks and see the [operations guide](operations.md).

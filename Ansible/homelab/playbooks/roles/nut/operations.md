@@ -1,56 +1,87 @@
-# NUT operations and controlled testing
+# NUT operations and diagnostics
 
 This is an experimental system, not a validated unattended shutdown solution.
-See the [deployment guide](deployment.md) for setup and known limitations.
-Do not perform a real outage test until the prerequisites below have been
-verified on the actual cluster and a recovery plan is ready.
+See the [deployment guide](deployment.md) for setup and known limitations, and
+the [post-deployment test runbook](test-deployed.md) for initial deployment and
+release verification. This guide also covers normal, non-test operation and
+diagnostics. Do not perform a real outage test until the prerequisites below
+have been verified and a recovery plan is ready.
 
 ## What the testing switches do
 
-`nut_coordinator_dry_run` and `nut_monitor_test_mode` apply to separate components:
+`nut_coordinator_dry_run` and `nut_monitor_test_mode` control different paths:
 
-- `nut_coordinator_dry_run: true` tells the optional cluster coordinator not to
-  perform its cluster mutations or save state. It only matters when
-  `nut_coordinator_enabled: true`; it does not protect NUT's native monitor or
-  make an Ansible deployment a preview.
-- `nut_monitor_test_mode: true` renders test-oriented NUT monitor and scheduler
-  settings, including a logger-only shutdown command and separate scheduler
-  paths. It does not start or stop `nut-monitor`; that is controlled by
-  `nut_monitor_enabled`. If the monitor is running, it still communicates with
-  the configured UPS and can produce logs.
+- With coordinator enabled and `nut_coordinator_dry_run: false`, the
+  coordinator can perform real HA/Ceph, guest, host and WOL actions according
+  to its policy. With dry-run `true`, it logs intended mutations instead and
+  does not save its simulated state. It still reads live systems and consumes
+  event files. Dry-run does not protect the native NUT monitor.
+- With `nut_monitor_test_mode: false`, the monitor uses its configured normal
+  power value, minimum supplies and shutdown command. The independent
+  secondary fallback can also request a real local shutdown when enabled and
+  its threshold is met. With test mode `true`, test monitor/scheduler settings
+  and a logger-only shutdown command are rendered, and the fallback callback
+  suppresses its shutdown request.
+- `nut_monitor_enabled` controls whether the monitor is enabled and running;
+  test mode does not start or stop it. `nut_coordinator_enabled` independently
+  controls the coordinator service.
 
-Start with the local unit and inventory-rendering checks in the
-[role guide](readme.md#local-tests). For live event testing, use an
-isolated test host and UPS, review the rendered configuration and service state
-first, and follow the test procedure there. Never infer that a real UPS test is
-safe just because either switch is enabled.
-
-For the example inventory, the switches are grouped in
-[nut_controls.yml](../../../inventories/group_vars/all/nut_controls.yml).
-Review the deployed service state separately; changing inventory values does
-not show what is currently running on a host.
+These settings do not cover other UPS clients or make Ansible a preview.
+Review the **deployed** configuration and service state below; inventory
+values alone do not prove what is running. For test settings and safe initial
+checks, see the [test runbook](test-deployed.md#1-choose-the-test-settings).
 
 ## Check the running system
 
-Inventory variables on the Ansible controller are not necessarily the
-configuration currently deployed to the Pi. On the primary, inspect the
-service states and the non-secret coordinator settings:
+Run these commands on the primary Pi:
 
 ```bash
 systemctl is-active nut-server nut-monitor nut-cluster-manager
 systemctl is-enabled nut-server nut-monitor nut-cluster-manager
-systemctl status nut-cluster-manager --no-pager -l
-sudo -A python3 -c 'import json; c=json.load(open("/etc/nut-cluster/runtime.json")); print({k:c[k] for k in ("enabled", "dry_run", "policy")})'
+systemctl status nut-server nut-monitor nut-cluster-manager --no-pager -l
+sudo -A python3 -c 'import json; c=json.load(open("/etc/nut-cluster/runtime.json")); print({k:c[k] for k in ("enabled", "dry_run", "policy", "paths")})'
 ```
 
 `active` describes the current process; `enabled` describes startup
-configuration. An inactive coordinator cannot shut down or wake the cluster.
-An active coordinator with `dry_run: false` may make real changes. An active
-`nut-monitor` can independently invoke its configured shutdown command even
-when the coordinator is disabled or `nut_coordinator_dry_run` is true. The
-coordinator setting does not affect that native monitor path.
+configuration. If the coordinator is active with `enabled: true` and
+`dry_run: false`, it may take real actions. A stopped coordinator does not
+prevent a running monitor or an enabled fallback from acting independently.
+The JSON command displays configuration, not proof the running process has
+reloaded a subsequently edited file. Node addresses and SSH settings are also
+in `/etc/nut-cluster/runtime.json`; review sensitive details before sharing it.
 
-On the primary, inspect NUT telemetry and its listening addresses:
+On the primary and **each secondary**, inspect the monitor without displaying
+its password:
+
+```bash
+systemctl is-active nut-monitor
+systemctl is-enabled nut-monitor
+sudo -A awk '$1 == "MONITOR" {print "MONITOR target=" $2, "power=" $3, "role=" $6} $1 == "MINSUPPLIES" || $1 == "SHUTDOWNCMD" {print}' /etc/nut/upsmon.conf
+sudo -A grep -E '^(PIPEFN|LOCKFN|CMDSCRIPT|AT ONBATT)' /etc/nut/upssched.conf
+```
+
+For normal mode, the role defaults use power `1`, `MINSUPPLIES 1`, a real
+shutdown command and the non-test scheduler path; overrides can change these.
+An active monitor can invoke its shutdown command on a critical condition or
+FSD independently of the coordinator. Test mode instead renders power and
+minimum supplies `0`, a logger-only command and separate scheduler paths.
+Do not assume either set is deployed without checking it.
+
+On each secondary, inspect the optional fallback timer and its recent checks:
+
+```bash
+systemctl is-active nut-local-fallback.timer
+systemctl is-enabled nut-local-fallback.timer
+systemctl status nut-local-fallback.timer --no-pager -l
+journalctl -u nut-local-fallback.service --since "30 minutes ago" --no-pager
+```
+
+An inactive/disabled timer makes `systemctl is-active`/`is-enabled` return
+nonzero; whether that is expected depends on the chosen configuration.
+Read [independent local runtime fallback](#independent-local-runtime-fallback)
+before enabling it.
+
+On the primary, check the UPS and its listening addresses:
 
 ```bash
 ss -lnt '( sport = :3493 )'
@@ -60,30 +91,17 @@ upsc CBSups@127.0.0.1 battery.charge
 upsc CBSups@127.0.0.1 ups.load
 ```
 
-Replace `CBSups` and the address in these examples for your installation.
-Each Proxmox node should be able to query the primary, for example:
+On each secondary, query the primary, substituting your actual UPS name and IP:
 
 ```bash
 upsc CBSups@192.168.50.20 ups.status
-systemctl is-active nut-monitor
-systemctl is-enabled nut-monitor
 ```
 
-If the connection is refused, check `nut-server`, the Pi's interface address,
-and `/etc/nut/upsd.conf`: the server needs a listener on the reachable Pi
-address as well as loopback. `upsc -l` without a server address queries the
-local machine, not necessarily the Pi.
-
-For investigation, inspect recent logs and the durable phase on the Pi:
-
-```bash
-journalctl -u nut-server -u nut-cluster-manager -n 100 --no-pager
-sudo -A python3 -c 'import json; print(json.load(open("/var/lib/nut-cluster/state.json")).get("phase"))'
-```
-
-The state file may not exist before the coordinator has run. Do not delete or
-edit it to force recovery; investigate its phase and errors first. Review
-logs for sensitive information before sharing them.
+`OL` normally means online power; `OB` means on battery. Readings are
+estimates and can be missing or stale. If the connection is refused, check
+`nut-server`, the Pi's interface address and `/etc/nut/upsd.conf`: the server
+needs a listener on the reachable Pi address as well as loopback. `upsc -l`
+without a server address queries the local machine, not necessarily the Pi.
 
 If the service cannot open `manager.py` with `Permission denied`, inspect
 every component of its path with `namei -l /opt/nut-runtime/current/manager.py`.
@@ -186,25 +204,25 @@ predict whether the UPS can support the load after hosts restart.
 - Validate PVE HA status interpretation, Ceph `noout` operations,
   quorum, guest shutdown and restoration, and the complete recovery sequence
   in a controlled environment before relying on live automation.
-    - Test plan and read-only commands are below. Production HA/Ceph mutations
-      and end-to-end recovery remain unverified in an isolated environment.
+    - Read-only commands are below. Production HA/Ceph mutations and
+      end-to-end recovery remain unverified in an isolated environment.
 - Review the coordinator's local logs after a dry-run, and inspect durable
   state before or after a real run. Dry-run suppresses coordinator mutations,
   still queries live systems, and keeps its simulated state only in memory:
   it does **not** save that state to disk. It does not suppress independent
   NUT monitor actions. QNAP forwarding is a useful copy, not the source of
   truth; review the Pi's journal first.
-    - Log and state commands are below. QNAP forwarding is a separate check.
+    - Log, state and QNAP forwarding commands are below.
 
 Do not enable real automation solely to test a threshold. If a node fails to
 shut down or wake, or HA/Ceph health is unexpected, stop the test and use the
 manual recovery plan rather than assuming automated recovery succeeded.
 
-### Cluster preflight and test plan
+## Cluster diagnostics and preflight
 
-Run these read-only commands on a Proxmox node before any test and save the
-results with the maintenance record. They show a point-in-time baseline; they
-do not test shutdown, `noout` mutation, HA disarm/re-arm, or recovery:
+For routine diagnosis or before a controlled test, run these read-only
+commands on a Proxmox node. Save a baseline with the maintenance record when
+planning a test:
 
 ```bash
 pvecm status
@@ -217,34 +235,24 @@ pvesh get /cluster/resources --type vm --output-format json
 pvesh get /cluster/ha/resources --output-format json
 ```
 
-Confirm Corosync quorum, all expected nodes online, Ceph `HEALTH_OK` and
-monitor quorum, expected per-OSD `noout` flags, and the guest/HA inventory.
-Compare the actual output with the data the coordinator uses; an output that
-looks healthy does not verify its parser. The restricted wrapper's
-`preflight`, `ha-status`, `ceph-osds`, and `guest-list` commands are also
-read-only, but invoking them through SSH is still a live-cluster query. To
-compare the installed wrapper's parsed view with the commands above, run on a
-Proxmox node:
+Check Corosync quorum, the expected online nodes, Ceph `HEALTH_OK` and monitor
+quorum, OSD flags, and guest/HA inventory. Compare those results with the
+restricted wrapper's read-only parsed view on the same node:
 
 ```bash
-sudo /usr/local/sbin/nut-pve-control preflight
-sudo /usr/local/sbin/nut-pve-control ha-status
-sudo /usr/local/sbin/nut-pve-control ceph-osds
-sudo /usr/local/sbin/nut-pve-control guest-list
+sudo -A /usr/local/sbin/nut-pve-control preflight
+sudo -A /usr/local/sbin/nut-pve-control ha-status
+sudo -A /usr/local/sbin/nut-pve-control ceph-osds
+sudo -A /usr/local/sbin/nut-pve-control guest-list
 ```
 
 The preflight should report `ok: true`, quorum, all nodes online, Ceph monitor
 quorum, `HEALTH_OK`, and no active migration or guest locks. Compare the OSD
-IDs/flags and guest/HA entries to the native command output. These checks test
-read/parse behavior only; they do not test how this cluster responds to
-shutdown or recovery.
-
-The repo's unit tests use fake PVE and UPS backends. Run them locally before
-deployment:
-
-```bash
-python3 -m unittest discover -s Ansible/homelab/playbooks/roles/nut/tests -v
-```
+IDs/flags and guest/HA entries with the native output. These checks do not
+perform or validate shutdown, HA disarm, Ceph mutation or recovery. A local
+wrapper check also does not verify the coordinator's SSH route; the
+[test runbook](test-deployed.md#6-read-only-cluster-and-log-checks) shows a
+read-only SSH preflight from the Pi.
 
 To validate actual HA/Ceph command semantics and the full sequence, use an
 isolated test cluster with representative PVE/Ceph versions and disposable
@@ -255,36 +263,46 @@ shutdown commands on the production cluster as a substitute for that test.
 A coordinator dry-run only logs the requested mutations; it does not prove
 that those mutations succeed or that recovery works.
 
-### Inspect coordinator logs, dry-run, and state
+## Inspect logs, coordinator configuration and state
 
-The coordinator writes its normal logs to the Pi's systemd journal. On the
-Pi, watch or inspect them with:
+On the primary, inspect recent service logs or follow the coordinator:
 
 ```bash
-journalctl -u nut-cluster-manager --since "30 minutes ago" --no-pager
+journalctl -u nut-server -u nut-monitor -u nut-cluster-manager --since "30 minutes ago" --no-pager
 journalctl -u nut-cluster-manager -f
+journalctl -t upssched-cmd-server --since "30 minutes ago" --no-pager
 ```
 
-check config
+On a secondary, inspect monitor, callback and fallback logs:
+
 ```bash
-sudo -A python3 -c 'import json; c=json.load(open("/etc/nut-cluster/runtime.json")); print({k:c[k] for k in ("enabled", "dry_run", "policy")})'
+journalctl -u nut-monitor -u nut-local-fallback.service --since "30 minutes ago" --no-pager
+journalctl -t upssched-cmd --since "30 minutes ago" --no-pager
 ```
 
-For a dry-run, first verify the **deployed** runtime config says
-`enabled: true` and `dry_run: true`, verify native `nut-monitor` behavior, and
-confirm the cluster is healthy. Do **not** create a real UPS outage just to
-exercise dry-run on a production cluster: it will not shut down hosts, but it
-also will not protect them from battery depletion. Use the fake-backend unit
-tests or an isolated test system for a triggered dry-run. Never change to
-`dry_run: false` merely to see if the path works. Expected journal evidence
-includes UPS events and state transitions, preflight results, and
-`DRY-RUN: ...` messages for intended mutations. No such log proves that the
-underlying mutation would succeed.
+Look for communication failures, callback events, coordinator phase
+transitions, preflight blocks, and failed actions. A quiet journal on an
+online UPS is not proof that the shutdown sequence has been exercised.
+`DRY-RUN` entries indicate intended actions only; they do not prove that the
+real actions would succeed. Review logs for sensitive information before
+sharing them.
 
-Dry-run's in-memory simulated phase is not written to the state file. The
-file may be absent, or it may still contain an older state from a previous
-non-dry-run execution. Inspect a compact summary without dumping the entire
-file:
+On the primary, review the deployed coordinator policy and the names of
+pending event files:
+
+```bash
+sudo -A python3 -c 'import json; c=json.load(open("/etc/nut-cluster/runtime.json")); print({k:c[k] for k in ("enabled", "dry_run", "policy", "paths")})'
+sudo -A ls -la /run/nut-cluster/events
+```
+
+An event file is a hint that the coordinator consumes; do not create or
+delete files to force a transition. The event directory may be absent if the
+runtime is not installed or configured. Paths may differ if overridden.
+
+In normal mode the coordinator persists its state in
+`/var/lib/nut-cluster/state.json`. Dry-run loads existing state but does not
+write its simulated transitions, so the file may be absent or may describe an
+older real transaction. Inspect a compact summary on the primary:
 
 ```bash
 sudo -A python3 -c '
@@ -305,16 +323,15 @@ else:
 '
 ```
 
-Before any real run, confirm whether that durable state is current and
-understand any non-`RUNNING` phase or transaction. Do not delete or edit the
-state file to force a desired phase. If it is unexpected, keep the service
-stopped and investigate before continuing.
+Confirm whether durable state is current and understand any non-`RUNNING`
+phase or transaction before a real run. Do not edit or delete the file to
+force recovery. If state is unexpected, keep the service stopped and
+investigate before continuing.
 
-### QNAP syslog forwarding check
+## QNAP syslog forwarding check
 
 Remote syslog is separate from coordinator state and is not required for
-shutdown/recovery. To check forwarding from the Pi, first validate the
-configuration and service:
+shutdown/recovery. On the Pi, check configuration and service logs:
 
 ```bash
 sudo -A rsyslogd -N1
@@ -322,15 +339,12 @@ systemctl is-active rsyslog
 journalctl -u rsyslog --since "30 minutes ago" --no-pager
 ```
 
-Then send a uniquely tagged test message from the Pi and find that exact tag
-in the QNAP syslog viewer. This specifically tests rsyslog forwarding; it
-does not review coordinator behavior:
+Send a uniquely tagged message, then look for the matching tag and timestamp
+in the QNAP syslog viewer:
 
 ```bash
 logger -p user.notice -t nut-syslog-test "forwarding-check-$(date -Is)"
 ```
 
-This verifies the test message path; it does not prove every coordinator
-message arrived. The Pi journal remains authoritative if the QNAP is
-unreachable. The role filters configured sudo/cron session noise from remote
-forwarding, but should forward the coordinator's service logs.
+This tests that message path, not every coordinator message. The Pi journal
+remains the source of truth if QNAP is unreachable.
