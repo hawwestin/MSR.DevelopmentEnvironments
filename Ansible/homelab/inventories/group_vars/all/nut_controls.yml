@@ -2,15 +2,15 @@
 # These inventory values override the reusable role defaults.
 
 # Keep the native UPS monitor stopped until its shutdown behavior is approved.
-nut_monitor_enabled: false
+nut_monitor_enabled: true
 
 # Test settings change generated monitor/scheduler config, not service state.
 nut_monitor_test_mode: false
 
 # Independent local shutdown on a secondary when UPS runtime is critical.
-nut_local_fallback_enabled: false
+nut_local_fallback_enabled: true
 
 # The coordinator is optional. Dry-run only guards coordinator actions; it is
 # not an Ansible preview and does not change the native monitor behavior.
-nut_coordinator_enabled: false
-nut_coordinator_dry_run: true
+nut_coordinator_enabled: true
+nut_coordinator_dry_run: false
