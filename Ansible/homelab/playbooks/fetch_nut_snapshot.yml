@@ -11,7 +11,7 @@
       ansible.builtin.assert:
         that:
           - nut_snapshot_id is defined
-          - nut_snapshot_id | string | length > 0
+          - nut_snapshot_id | string is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
         fail_msg: "Pass a unique nut_snapshot_id, such as a timestamp."
 
     - name: Create private snapshot root on the controller

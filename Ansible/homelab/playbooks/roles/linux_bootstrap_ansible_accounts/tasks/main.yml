@@ -91,6 +91,10 @@
   ansible.builtin.file:
     path: "/etc/sudoers.d/{{ bootstrap_user.name }}"
     state: absent
+  loop: "{{ linux_bootstrap_users }}"
+  loop_control:
+    loop_var: bootstrap_user
+    label: "{{ bootstrap_user.name }}"
   when: >-
-    (!bootstrap_user.sudo | default(false) | bool) or
-    (!bootstrap_user.sudo_commands | default([]) | length == 0)
+    (not (bootstrap_user.sudo | default(false) | bool)) or
+    (not (bootstrap_user.sudo_commands | default([]) | length > 0))

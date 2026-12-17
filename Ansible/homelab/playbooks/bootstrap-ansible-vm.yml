@@ -1,6 +1,6 @@
 ---
 - name: Bootstrap Linux VM automation using an existing administrator
-  hosts: lxc
+  hosts: vm
   gather_facts: false
   serial: 1
   any_errors_fatal: true

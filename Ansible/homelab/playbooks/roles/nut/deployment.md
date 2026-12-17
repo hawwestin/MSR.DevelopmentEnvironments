@@ -50,10 +50,10 @@ simulating any power event.
    [upsd.users.j2](templates/upsd.users.j2), even if you have no QNAP.
 5. Review [primary settings](../../../inventories/group_vars/nut_primary/vars.yml)
    and [Proxmox settings](../../../inventories/group_vars/proxmox/vars.yml).
-   The example [Pi host override](../../../inventories/host_vars/rpi_ups/vars.yml)
-   sets `nut_RUN_AS_USER: nutuser`, overriding the group's `nut`; confirm
-   that account exists and has the necessary permissions or choose the
-   correct account. No task creates `nutuser`.
+   [Pi host override](../../../inventories/host_vars/rpi_ups/vars.yml)
+   sets `nut_RUN_AS_USER: nut`; verify that the existing `nut` account has the
+   necessary permissions before deployment. No custom `nutuser` account is
+   configured by this example.
 6. Review the separate `remote_syslog` role, which the NUT playbook also
    applies: its [defaults](../remote_syslog/defaults/main.yml) point to the
    example QNAP address. Set a suitable destination or adapt the playbook
