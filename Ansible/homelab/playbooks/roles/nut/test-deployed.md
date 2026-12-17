@@ -76,11 +76,9 @@ python3 -m unittest discover -s Ansible/homelab/playbooks/roles/nut/tests -v
 ansible-playbook -i localhost, Ansible/homelab/playbooks/roles/nut/tests/inventory.yml
 ```
 
-The rendering test currently reads the inventory controls while asserting that
-the coordinator is disabled and normal scheduler timing is used. It can fail
-with the settings above; it also needs `nut_primary_ip` when rendering the
-enabled fallback. Treat a failure as a test limitation to investigate, not as
-evidence that the deployed configuration is safe.
+The rendering test uses role defaults and explicit test values, not the live
+inventory controls. It checks generated configuration only and does not prove
+that the deployed configuration is safe.
 
 Review the playbook's proposed changes from the controller:
 

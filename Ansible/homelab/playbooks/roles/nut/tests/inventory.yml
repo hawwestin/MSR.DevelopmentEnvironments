@@ -6,7 +6,11 @@
   gather_facts: false
   vars_files:
     - ../defaults/main.yml
-    - ../../../../inventories/group_vars/all/nut_controls.yml
+  vars:
+    nut_monitor_test_mode: false
+    nut_local_fallback_enabled: false
+    nut_coordinator_enabled: false
+    nut_coordinator_dry_run: true
   tasks:
     - name: Render primary server listeners with a local monitor target
       ansible.builtin.set_fact:
@@ -97,6 +101,21 @@
           - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='ip') | first == '192.0.2.1'
           - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='mac') | first == '02:00:00:00:00:01'
           - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='shutdown_rank') | first == 2
+
+    - name: Render enabled coordinator without dry-run
+      ansible.builtin.set_fact:
+        nut_enabled_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+      vars:
+        nut_coordinator_enabled: true
+        nut_coordinator_dry_run: false
+        nut_coordinator_config: "{{ runtime_base }}"
+        runtime_base: *runtime_base
+
+    - name: Verify coordinator switches are rendered
+      ansible.builtin.assert:
+        that:
+          - nut_enabled_runtime.enabled
+          - not nut_enabled_runtime.dry_run
 
     - name: Render customized timing values
       ansible.builtin.set_fact:
