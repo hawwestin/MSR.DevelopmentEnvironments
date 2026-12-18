@@ -24,6 +24,7 @@
     "known_hosts_file": nut_coordinator_ssh_known_hosts_file,
     "wrapper": nut_coordinator_wrapper,
     "timeout_seconds": cfg.ssh_timeout_seconds | default(20) | int,
+    "inventory_timeout_seconds": cfg.ssh_inventory_timeout_seconds | default(120) | int,
     "wol_broadcast": cfg.wol_broadcast,
     "wol_port": cfg.wol_port
   },

@@ -8,6 +8,10 @@ import sys
 from typing import Any, Dict, List
 
 
+GUEST_ID_PATTERN = r"[1-9][0-9]{0,8}"
+UPID_PATTERN = r"UPID:[A-Za-z0-9_.@:-]{1,250}"
+
+
 class ControlError(RuntimeError):
     pass
 
@@ -157,7 +161,7 @@ def get_guests() -> List[Dict[str, Any]]:
         guest_type = resource.get("type")
         vmid = str(resource.get("vmid", ""))
         node = resource.get("node")
-        if guest_type not in ("qemu", "lxc") or not re.fullmatch(r"[1-9][0-9]{0,5}", vmid):
+        if guest_type not in ("qemu", "lxc") or not re.fullmatch(GUEST_ID_PATTERN, vmid):
             raise ControlError("Cluster guest inventory contains an invalid entry")
         if not isinstance(node, str) or not node:
             raise ControlError("Guest {} has no current node".format(vmid))
@@ -180,21 +184,43 @@ def get_guests() -> List[Dict[str, Any]]:
     return guests
 
 
+def get_active_tasks(node: str) -> List[Dict[str, Any]]:
+    tasks = run_json([
+        "pvesh", "get", "/nodes/{}/tasks".format(node),
+        "--source", "active", "--limit", "2147483647",
+        "--output-format", "json",
+    ])
+    if not isinstance(tasks, list):
+        raise ControlError("Active task inventory did not return an array")
+    for task in tasks:
+        if not isinstance(task, dict) or not isinstance(task.get("type"), str):
+            raise ControlError("Active task inventory contains an invalid entry")
+        if task.get("status") is not None and not isinstance(task["status"], str):
+            raise ControlError("Active task inventory contains an invalid status")
+    return [task for task in tasks if not task.get("endtime")]
+
+
+def get_active_migrations(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    migrations = []
+    migration_types = {"qmigrate", "vzmigrate", "qmigrateall"}
+    for node in nodes:
+        if not node["online"]:
+            continue
+        name = node["name"]
+        if not isinstance(name, str) or not name:
+            raise ControlError("Cluster node has no name")
+        migrations.extend(
+            task for task in get_active_tasks(name) if task["type"] in migration_types
+        )
+    return migrations
+
+
 def get_preflight() -> Dict[str, Any]:
     corosync = get_corosync_status()
     ceph = get_ceph_status()
     nodes = get_cluster_nodes()
     guests = get_guests()
-    # /cluster/tasks has no server-side limit option; keep only recent entries.
-    tasks = run_json(["pvesh", "get", "/cluster/tasks", "--output-format", "json"])
-    if not isinstance(tasks, list):
-        raise ControlError("Cluster task inventory did not return an array")
-    tasks = tasks[:100]
-    migration_types = {"qmigrate", "vzmigrate", "qmigrateall"}
-    migrations = [
-        task for task in tasks
-        if task.get("status") == "running" and task.get("type") in migration_types
-    ]
+    migrations = get_active_migrations(nodes)
     locks = [
         "{}:{}".format(guest["type"], guest["id"])
         for guest in guests
@@ -260,25 +286,57 @@ def find_guest(guest_type: str, vmid: str) -> Dict[str, Any]:
 
 def guest_action(verb: str, guest_type: str, vmid: str) -> Dict[str, str]:
     resource = find_guest(guest_type, vmid)
-    if resource.get("node") != subprocess.check_output(
-        ["hostname", "-s"], text=True
-    ).strip():
+    node = run_command(["hostname", "-s"])
+    if resource.get("node") != node:
         raise ControlError("Guest moved; refresh its current node before retrying")
     status = resource.get("status")
     if verb == "guest-stop":
         if status == "stopped":
             return {"status": "stopped"}
-        command = (
-            ["qm", "shutdown", vmid, "--timeout", "180"]
-            if guest_type == "qemu"
-            else ["pct", "shutdown", vmid, "--timeout", "180"]
-        )
+        task_types = {"qmshutdown" if guest_type == "qemu" else "vzshutdown", "hastop"}
+        for task in get_active_tasks(node):
+            if task["type"] in task_types and str(task.get("id")) == vmid:
+                upid = task.get("upid")
+                if not isinstance(upid, str) or not re.fullmatch(UPID_PATTERN, upid):
+                    raise ControlError("Active guest shutdown has an invalid task ID")
+                return {"status": "requested", "task": upid}
+        upid = run_json([
+            "pvesh", "create", "/nodes/{}/{}/{}/status/shutdown".format(
+                node, guest_type, vmid
+            ),
+            "--timeout", "180", "--output-format", "json",
+        ])
+        if not isinstance(upid, str) or not re.fullmatch(UPID_PATTERN, upid):
+            raise ControlError("Guest shutdown returned an invalid task ID")
+        return {"status": "requested", "task": upid}
     else:
         if status == "running":
             return {"status": "running"}
         command = ["qm", "start", vmid] if guest_type == "qemu" else ["pct", "start", vmid]
     run_command(command, timeout=190)
     return {"status": "requested"}
+
+
+def guest_stop_status(guest_type: str, vmid: str, upid: str) -> Dict[str, Any]:
+    if not re.fullmatch(UPID_PATTERN, upid):
+        raise ControlError("Invalid guest shutdown task ID")
+    node = run_command(["hostname", "-s"])
+    task = run_json([
+        "pvesh", "get", "/nodes/{}/tasks/{}/status".format(node, upid),
+        "--output-format", "json",
+    ])
+    task_types = {"qmshutdown" if guest_type == "qemu" else "vzshutdown", "hastop"}
+    if (
+        not isinstance(task, dict)
+        or str(task.get("id")) != vmid
+        or task.get("node") != node
+        or task.get("type") not in task_types
+        or task.get("status") not in ("running", "stopped")
+    ):
+        raise ControlError("Guest shutdown task response is invalid")
+    if task["status"] == "stopped" and not isinstance(task.get("exitstatus"), str):
+        raise ControlError("Guest shutdown task has no exit status")
+    return {"status": task["status"], "exitstatus": task.get("exitstatus")}
 
 
 def dispatch(arguments: List[str]) -> Dict[str, Any]:
@@ -306,9 +364,14 @@ def dispatch(arguments: List[str]) -> Dict[str, Any]:
         return {"requested": True}
     if verb in ("guest-stop", "guest-start") and len(params) == 2:
         guest_type, vmid = params
-        if guest_type not in ("qemu", "lxc") or not re.fullmatch(r"[1-9][0-9]{0,5}", vmid):
+        if guest_type not in ("qemu", "lxc") or not re.fullmatch(GUEST_ID_PATTERN, vmid):
             raise ControlError("Invalid guest action arguments")
         return guest_action(verb, guest_type, vmid)
+    if verb == "guest-stop-status" and len(params) == 3:
+        guest_type, vmid, upid = params
+        if guest_type not in ("qemu", "lxc") or not re.fullmatch(GUEST_ID_PATTERN, vmid):
+            raise ControlError("Invalid guest action arguments")
+        return guest_stop_status(guest_type, vmid, upid)
     if verb in ("ceph-set-noout", "ceph-clear-noout") and not params:
         action = "set" if verb == "ceph-set-noout" else "unset"
         run_command(["ceph", "osd", action, "noout"])

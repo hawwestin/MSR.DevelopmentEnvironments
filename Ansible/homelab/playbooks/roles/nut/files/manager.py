@@ -102,6 +102,11 @@ def validate_config(config: Dict[str, Any]) -> None:
         raise CoordinatorError("Runtime config must contain at least one PVE node")
     if not isinstance(config["ssh"], dict):
         raise CoordinatorError("Runtime SSH configuration must be an object")
+    for key in ("timeout_seconds", "inventory_timeout_seconds"):
+        if key in config["ssh"] and (
+            type(config["ssh"][key]) is not int or config["ssh"][key] < 1
+        ):
+            raise CoordinatorError("Runtime SSH {} must be a positive integer".format(key))
     if not isinstance(config["policy"], dict):
         raise CoordinatorError("Runtime policy must be an object")
     required_policy = (
@@ -261,6 +266,7 @@ class PveClient:
         self.nodes_by_name = {node["name"]: node for node in self.nodes}
         self.ssh = config["ssh"]
         self.timeout = int(self.ssh.get("timeout_seconds", 20))
+        self.inventory_timeout = int(self.ssh.get("inventory_timeout_seconds", 120))
 
     def _run(
         self,
@@ -272,7 +278,7 @@ class PveClient:
         if not re.fullmatch(r"[a-z][a-z0-9-]*", verb):
             raise CoordinatorError("Invalid PVE wrapper verb")
         for argument in arguments:
-            if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", argument):
+            if not re.fullmatch(r"[A-Za-z0-9_.:@-]{1,255}", argument):
                 raise CoordinatorError("Invalid PVE wrapper argument")
         command = [
             "ssh",
@@ -306,11 +312,14 @@ class PveClient:
         ]
         command.extend(arguments)
         try:
+            timeout = self.timeout
+            if verb in ("preflight", "guest-list"):
+                timeout = max(timeout, self.inventory_timeout)
             result = subprocess.run(
                 command,
                 capture_output=True,
                 text=True,
-                timeout=self.timeout,
+                timeout=timeout,
                 check=False,
             )
         except subprocess.TimeoutExpired as error:
@@ -402,11 +411,50 @@ class PveClient:
     def arm_ha(self) -> None:
         self._run_any("ha-arm")
 
-    def guest_action(self, node_name: str, verb: str, guest: Dict[str, Any]) -> None:
+    def guest_action(
+        self, node_name: str, verb: str, guest: Dict[str, Any]
+    ) -> Optional[str]:
         if verb not in ("guest-stop", "guest-start"):
             raise CoordinatorError("Unsupported guest action")
         node = self.nodes_by_name[node_name]
-        self._run(node, verb, guest["type"], str(guest["id"]))
+        output = self._run(node, verb, guest["type"], str(guest["id"]))
+        if verb == "guest-start":
+            return None
+        try:
+            response = json.loads(output)
+        except json.JSONDecodeError as error:
+            raise CoordinatorError("Guest shutdown returned invalid JSON") from error
+        if isinstance(response, dict) and response.get("status") == "stopped":
+            return None
+        if (
+            not isinstance(response, dict)
+            or response.get("status") != "requested"
+            or not isinstance(response.get("task"), str)
+            or not re.fullmatch(r"UPID:[A-Za-z0-9_.@:-]{1,250}", response["task"])
+        ):
+            raise CoordinatorError("Guest shutdown returned an invalid task ID")
+        return response["task"]
+
+    def guest_stop_status(
+        self, node_name: str, guest: Dict[str, Any], task: str
+    ) -> Dict[str, Any]:
+        if node_name not in self.nodes_by_name:
+            raise CoordinatorError("Guest shutdown task references an unknown node")
+        output = self._run(
+            self.nodes_by_name[node_name], "guest-stop-status",
+            guest["type"], str(guest["id"]), task,
+        )
+        try:
+            result = json.loads(output)
+        except json.JSONDecodeError as error:
+            raise CoordinatorError("Guest shutdown status returned invalid JSON") from error
+        if (
+            not isinstance(result, dict)
+            or result.get("status") not in ("running", "stopped")
+            or (result["status"] == "stopped" and not isinstance(result.get("exitstatus"), str))
+        ):
+            raise CoordinatorError("Guest shutdown status is invalid")
+        return result
 
     def node_online(self, node_name: str) -> bool:
         node = self.nodes_by_name[node_name]
@@ -460,7 +508,13 @@ class PveBackend(Protocol):
 
     def arm_ha(self) -> None: ...
 
-    def guest_action(self, node_name: str, verb: str, guest: Dict[str, Any]) -> None: ...
+    def guest_action(
+        self, node_name: str, verb: str, guest: Dict[str, Any]
+    ) -> Optional[str]: ...
+
+    def guest_stop_status(
+        self, node_name: str, guest: Dict[str, Any], task: str
+    ) -> Dict[str, Any]: ...
 
     def node_online(self, node_name: str) -> bool: ...
 
@@ -926,13 +980,35 @@ class Coordinator:
             tx["pending_guest_stops"].pop(guest_key, None)
             self._save()
             return
-        last_attempt = tx["pending_guest_stops"].get(guest_key)
+        pending_stop = tx["pending_guest_stops"].get(guest_key)
+        if isinstance(pending_stop, dict):
+            try:
+                status = self.pve.guest_stop_status(
+                    pending_stop["node"], latest, pending_stop["task"]
+                )
+            except CoordinatorError:
+                LOG.exception("cannot confirm shutdown task for %s; will retry", guest_key)
+                return
+            if status["status"] == "running":
+                return
+            if status["exitstatus"] != "OK":
+                tx["last_error"] = "Guest {} shutdown failed: {}".format(
+                    guest_key, status["exitstatus"]
+                )
+                LOG.error("%s", tx["last_error"])
+                self._save()
+            else:
+                LOG.warning("shutdown task for %s finished but guest is still running", guest_key)
+            last_attempt = pending_stop["at"]
+        else:
+            # Existing transactions may contain a timestamp from the older wrapper.
+            last_attempt = pending_stop
         if last_attempt is not None and self.clock() - float(last_attempt) < int(
             self.policy["retry_interval_seconds"]
         ):
             return
         try:
-            self._mutate(
+            task = self._mutate(
                 "stop {} guest {}".format(guest["type"], guest["id"]),
                 lambda: self.pve.guest_action(
                     latest["node"], "guest-stop", latest
@@ -940,6 +1016,10 @@ class Coordinator:
             )
             if self.dry_run:
                 tx["stopped_guests"].append(guest_key)
+            elif task is not None:
+                tx["pending_guest_stops"][guest_key] = {
+                    "at": self.clock(), "node": latest["node"], "task": task,
+                }
             else:
                 tx["pending_guest_stops"][guest_key] = self.clock()
             self._save()

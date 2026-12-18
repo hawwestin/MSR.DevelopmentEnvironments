@@ -2,6 +2,7 @@ import copy
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from Ansible.homelab.playbooks.roles.nut.files.manager import (
     CoordinatorError,
@@ -10,6 +11,7 @@ from Ansible.homelab.playbooks.roles.nut.files.manager import (
     PHASE_RUNNING,
     PHASE_STOPPING_GUESTS,
     PHASE_WAIT_ONLINE,
+    PveClient,
     StateStore,
     validate_config,
 )
@@ -44,6 +46,7 @@ class FakePve:
         self.update_guest_state = True
         self.mutations = []
         self.preflight_calls = 0
+        self.shutdown_task_status = {"status": "running", "exitstatus": None}
 
     def preflight(self):
         self.preflight_calls += 1
@@ -90,6 +93,12 @@ class FakePve:
             if item["id"] == str(guest["id"]) and item["type"] == guest["type"]:
                 if self.update_guest_state:
                     item["status"] = "stopped" if verb == "guest-stop" else "running"
+        if verb == "guest-stop":
+            return "UPID:pve1:1:2:3:qmshutdown:101:root@pam:"
+        return None
+
+    def guest_stop_status(self, node_name, guest, task):
+        return self.shutdown_task_status
 
     def node_online(self, node_name):
         return node_name in self.nodes_by_name
@@ -379,6 +388,89 @@ class CoordinatorTests(unittest.TestCase):
 
         config["enabled"] = False
         validate_config(config)
+
+    def test_ssh_timeouts_cover_long_operations_and_are_configurable(self):
+        self.config["ssh"].update({"timeout_seconds": 25, "inventory_timeout_seconds": 150})
+        client = PveClient(self.config)
+        with patch("Ansible.homelab.playbooks.roles.nut.files.manager.subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = "{}"
+            for verb, expected in (("self-test", 25), ("preflight", 150),
+                                   ("guest-list", 150), ("guest-stop", 25)):
+                client._run(self.config["nodes"][0], verb)
+                self.assertEqual(run.call_args.kwargs["timeout"], expected)
+
+    def test_invalid_ssh_timeouts_are_rejected(self):
+        for key in ("timeout_seconds", "inventory_timeout_seconds"):
+            for value in (0, -1, True, "20"):
+                with self.subTest(key=key, value=value):
+                    config = copy.deepcopy(self.config)
+                    config["ssh"][key] = value
+                    with self.assertRaises(CoordinatorError):
+                        validate_config(config)
+
+    def test_guest_shutdown_task_is_tracked_and_failed_tasks_are_retried(self):
+        self.pve.update_guest_state = False
+        self.coordinator._new_transaction(emergency=False)
+        transaction = self.coordinator.state["transaction"]
+        transaction["snapshot"] = {
+            "guests": self.pve.guests(), "osds": [], "ha_disarmed": False,
+        }
+        transaction["shutdown_deadline_at"] = self.now[0] + 180
+
+        self.coordinator._stop_guests()
+        self.assertIn("task", transaction["pending_guest_stops"]["qemu:101"])
+        self.now[0] += 10
+        self.coordinator._stop_guests()
+        self.assertEqual(self.pve.mutations.count(("guest-stop", "101")), 1)
+
+        self.pve.shutdown_task_status = {"status": "stopped", "exitstatus": "shutdown failed"}
+        self.coordinator._stop_guests()
+        self.assertIn("shutdown failed", transaction["last_error"])
+        self.assertEqual(self.pve.mutations.count(("guest-stop", "101")), 2)
+
+    def test_guest_shutdown_task_survives_coordinator_restart(self):
+        self.pve.update_guest_state = False
+        self.coordinator._new_transaction(emergency=False)
+        transaction = self.coordinator.state["transaction"]
+        transaction["snapshot"] = {
+            "guests": self.pve.guests(), "osds": [], "ha_disarmed": False,
+        }
+        transaction["shutdown_deadline_at"] = self.now[0] + 180
+        self.coordinator._stop_guests()
+        restarted = Coordinator(
+            self.config, StateStore(self.config["paths"]["state_file"]),
+            self.pve, clock=lambda: self.now[0],
+        )
+        self.now[0] += 10
+        restarted._stop_guests()
+        self.assertEqual(self.pve.mutations.count(("guest-stop", "101")), 1)
+
+    def test_ssh_guest_shutdown_task_round_trip(self):
+        client = PveClient(self.config)
+        upid = "UPID:pve1:1:2:3:qmshutdown:101:root@pam:"
+        with patch.object(client, "_run", side_effect=[
+            '{"status":"requested","task":"' + upid + '"}',
+            '{"status":"stopped","exitstatus":"failed"}',
+        ]) as run:
+            task = client.guest_action("pve1", "guest-stop", self.pve.guest_state[0])
+            result = client.guest_stop_status("pve1", self.pve.guest_state[0], task)
+        self.assertEqual(result["exitstatus"], "failed")
+        self.assertEqual(run.call_args.args[1:], ("guest-stop-status", "qemu", "101", upid))
+
+    def test_unknown_guest_shutdown_task_does_not_trigger_duplicate(self):
+        self.pve.update_guest_state = False
+        self.coordinator._new_transaction(emergency=False)
+        transaction = self.coordinator.state["transaction"]
+        transaction["snapshot"] = {
+            "guests": self.pve.guests(), "osds": [], "ha_disarmed": False,
+        }
+        transaction["shutdown_deadline_at"] = self.now[0] + 180
+        self.coordinator._stop_guests()
+        self.now[0] += 10
+        with patch.object(self.pve, "guest_stop_status", side_effect=CoordinatorError("unavailable")):
+            self.coordinator._stop_guests()
+        self.assertEqual(self.pve.mutations.count(("guest-stop", "101")), 1)
 
 
 class PolicyTests(unittest.TestCase):

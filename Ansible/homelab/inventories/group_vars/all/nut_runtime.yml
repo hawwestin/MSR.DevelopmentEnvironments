@@ -31,8 +31,10 @@ nut_coordinator_config:
   host_boot_timeout_seconds: 180
   cluster_stable_seconds: 120
   retry_interval_seconds: 15
-  # Maximum time for one SSH wrapper invocation, including the remote command.
+  # Base timeout for SSH wrapper invocations, including the remote command.
   ssh_timeout_seconds: 20
+  # Inventory and preflight query every guest; tune for the size of the cluster.
+  ssh_inventory_timeout_seconds: 120
   wol_retry_seconds: 10
   # Replace with the broadcast address of the WOL network.
   wol_broadcast: 192.168.50.255

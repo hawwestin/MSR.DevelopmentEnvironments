@@ -93,6 +93,7 @@
           - rendered_runtime.dry_run
           - rendered_runtime.ups_name == 'example-ups'
           - rendered_runtime.ssh.timeout_seconds == 20
+          - rendered_runtime.ssh.inventory_timeout_seconds == 120
           - rendered_runtime.policy.wol_retry_seconds == 10
           - rendered_runtime.policy.onbatt_grace_seconds == 30
           - rendered_runtime.policy.shutdown_runtime_threshold_seconds == 300
@@ -126,13 +127,14 @@
         nut_upssched_onbatt_timer_seconds: 31
         nut_upssched_shutdown_runtime_seconds: 321
         nut_upssched_shutdown_load_percent: 67
-        nut_coordinator_config: "{{ runtime_base | combine({'ssh_timeout_seconds': 37, 'wol_retry_seconds': 13}) }}"
+        nut_coordinator_config: "{{ runtime_base | combine({'ssh_timeout_seconds': 37, 'ssh_inventory_timeout_seconds': 150, 'wol_retry_seconds': 13}) }}"
         runtime_base: *runtime_base
 
     - name: Verify customized timing values reach runtime configuration
       ansible.builtin.assert:
         that:
           - customized_runtime.ssh.timeout_seconds == 37
+          - customized_runtime.ssh.inventory_timeout_seconds == 150
           - customized_runtime.policy.wol_retry_seconds == 13
           - customized_runtime.policy.onbatt_grace_seconds == 31
           - customized_runtime.policy.shutdown_runtime_threshold_seconds == 321

@@ -254,6 +254,15 @@ wrapper check also does not verify the coordinator's SSH route; the
 [test runbook](test-deployed.md#6-read-only-cluster-and-log-checks) shows a
 read-only SSH preflight from the Pi.
 
+Preflight queries active tasks on each online node and reads each guest's
+configuration. Tune `ssh_inventory_timeout_seconds` in `nut_coordinator_config`
+for the cluster size; an incomplete or timed-out query blocks preflight. This
+timeout can delay reaction to new UPS events, so measure it in an isolated
+environment. Guest shutdown is submitted as a Proxmox task and polled by the
+coordinator, so the 180-second guest timeout does not block UPS event handling.
+The shutdown budget can expire before a guest stops; unconfirmed guests are
+logged before node shutdown proceeds.
+
 To validate actual HA/Ceph command semantics and the full sequence, use an
 isolated test cluster with representative PVE/Ceph versions and disposable
 guests. Record expected initial and final HA state, every OSD's flags, guest
