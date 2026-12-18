@@ -1,0 +1,34 @@
+---
+- name: Install local fallback systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/nut-{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - local-fallback.service
+    - local-fallback.timer
+
+- name: Check whether local fallback timer exists for check mode
+  ansible.builtin.stat:
+    path: /etc/systemd/system/nut-local-fallback.timer
+  register: nut_local_fallback_timer
+  when: ansible_check_mode
+
+- name: Explain skipped local fallback timer check
+  ansible.builtin.debug:
+    msg: >-
+      Local fallback timer does not exist yet; check mode cannot inspect its
+      enablement or runtime state until after installation.
+  when:
+    - ansible_check_mode
+    - not nut_local_fallback_timer.stat.exists
+
+- name: Set local fallback timer enablement and runtime state
+  ansible.builtin.systemd:
+    name: nut-local-fallback.timer
+    daemon_reload: true
+    enabled: "{{ nut_local_fallback_enabled | bool and nut_monitor_enabled | bool }}"
+    state: "{{ 'started' if nut_local_fallback_enabled | bool and nut_monitor_enabled | bool else 'stopped' }}"
+  when: not ansible_check_mode or nut_local_fallback_timer.stat.exists

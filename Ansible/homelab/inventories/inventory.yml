@@ -1,0 +1,79 @@
+---
+# Example LXC/VM inventory: replace addresses, groups and SSH settings for your lab.
+all:
+  children:
+    new:
+      vars:
+        ansible_user: root
+        ansible_ssh_private_key_file: ~/.ssh/id_rsa_windows
+      children:
+        TestDebian:
+    lxc:
+      vars:
+        ansible_user: ansible_mgr
+        ansible_become_user: root
+        ansible_ssh_private_key_file: ~/.ssh/id_ansible
+        ansible_become_method: su
+      children:
+        TestDebian:
+          hosts:
+            192.168.100.102:
+        AnsibleForDevops:
+          hosts:
+            192.168.100.100:
+        portainer:
+          hosts:
+            192.168.50.10:
+        plex:
+          hosts:
+            192.168.50.11:
+        NginxProxyManager:
+          hosts:
+            192.168.50.14:
+        PiholeLxc:
+          hosts:
+            192.168.50.15:
+        cockpit:
+          hosts:
+            192.168.50.21:
+        fileserver:
+          hosts:
+            192.168.50.22:
+        heimdall:
+          hosts:
+            192.168.100.15:
+        homeassistant:
+          vars:
+            auto_install_module_deps: "true"
+          hosts:
+            192.168.100.14:
+        OTBR:
+          hosts:
+            192.168.12.14:
+    vm:
+      vars:
+        ansible_user: ansible_mgr
+      children:
+        pfsense:
+          vars:
+            ansible_user: ansible_mgr
+            ansible_ssh_private_key_file: ~/.ssh/id_ansible
+          hosts:
+            192.168.50.1:
+    portainer_agents:
+      children:
+        homeassistant:
+        heimdall:
+        plex:
+        NginxProxyManager:
+        PiholeLxc:
+        OTBR:
+    docker_hosts:
+      children:
+        homeassistant:
+        heimdall:
+        portainer:
+        plex:
+        NginxProxyManager:
+        PiholeLxc:
+        OTBR:

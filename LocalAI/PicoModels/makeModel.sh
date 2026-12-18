@@ -17,15 +17,16 @@ echo -e "[Service]\nEnvironment=\"OLLAMA_MAX_VRAM=2147483648\"" | sudo tee /etc/
 
 
 sudo systemctl daemon-reload
-sudo systemctl restart ollama
+sudo systemctl restart ollama 
+
 
 # Create small model for testing
-ollama create qwen-2gb-dev -f Modelfile
+ollama create qwen-coder-autocomplete -f Modelfile
 ollama list
 
 
 # Run the model
-ollama run qwen-2gb-dev
+ollama run qwen-coder-autocomplete
 
 
 

@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+cmd="${1:-}"
+case "$cmd" in
+  onbatt|online|lowbatt|fsd|commbad|commok|upsgone|shutdowncritical|replacebatt)
+    ;;
+  *)
+    /usr/bin/logger -t upssched-cmd-server -- "rejected event"
+    exit 2
+    ;;
+esac
+
+event_dir={{ nut_coordinator_events_dir | quote }}
+if [ ! -d "$event_dir" ]; then
+  /usr/bin/logger -p user.err -t upssched-cmd-server -- "event directory is unavailable"
+  exit 1
+fi
+
+umask 0007
+temporary_file="$event_dir/.${cmd}.$$"
+/usr/bin/printf '%s\n' "$cmd" > "$temporary_file"
+/usr/bin/mv -f "$temporary_file" "$event_dir/$cmd"
+/usr/bin/logger -t upssched-cmd-server -- "recorded UPS event $cmd"

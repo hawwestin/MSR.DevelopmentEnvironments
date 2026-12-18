@@ -1,0 +1,26 @@
+---
+- name: Run NUT setup checks
+  ansible.builtin.include_tasks: setup_checks.yml
+
+- name: Configure common NUT components
+  ansible.builtin.include_tasks: nut_common.yml
+
+- name: Configure NUT Primary
+  ansible.builtin.include_tasks: nut_primary.yml
+  when: nut_server | bool
+
+- name: Configure NUT Secondary
+  ansible.builtin.include_tasks: nut_secondary.yml
+  when: not nut_server | bool
+
+- name: Install Proxmox coordinator agent
+  ansible.builtin.include_tasks: proxmox_agent.yml
+  when: not nut_server | bool
+
+- name: Configure local runtime fallback
+  ansible.builtin.include_tasks: local_fallback.yml
+  when: not nut_server | bool
+
+- name: Install autonomous coordinator on NUT Primary
+  ansible.builtin.include_tasks: coordinator.yml
+  when: nut_server | bool

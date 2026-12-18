@@ -1,0 +1,193 @@
+---
+# Local-only integration test: ansible-playbook -i localhost, tests/inventory.yml
+- name: Exercise NUT inventory rendering
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../defaults/main.yml
+  vars:
+    nut_monitor_test_mode: false
+    nut_local_fallback_enabled: false
+    nut_coordinator_enabled: false
+    nut_coordinator_dry_run: true
+  tasks:
+    - name: Render primary server listeners with a local monitor target
+      ansible.builtin.set_fact:
+        rendered_listeners: "{{ lookup('ansible.builtin.template', '../templates/upsd.conf.j2') }}"
+      vars:
+        nut_primary_ip: 192.0.2.10
+        nut_monitor_target_host: localhost
+
+    - name: Verify primary server listens locally and on the network
+      ansible.builtin.assert:
+        that:
+          - "'LISTEN 127.0.0.1 3493' in rendered_listeners"
+          - "'LISTEN 192.0.2.10 3493' in rendered_listeners"
+          - "'LISTEN localhost' not in rendered_listeners"
+
+    - name: Render monitor configuration in normal mode
+      ansible.builtin.set_fact:
+        rendered_normal_upsmon: "{{ lookup('ansible.builtin.template', '../templates/upsmon.conf.j2') }}"
+      vars:
+        nut_ups_name: example-ups
+        nut_monitor_target_host: localhost
+        nut_monitor_test_mode: false
+        vault_nut_monitor_password: example-only
+
+    - name: Render monitor and scheduler configuration in test mode
+      ansible.builtin.set_fact:
+        rendered_test_upsmon: "{{ lookup('ansible.builtin.template', '../templates/upsmon.conf.j2') }}"
+        rendered_test_schedule: "{{ lookup('ansible.builtin.template', '../templates/upssched.conf.j2') }}"
+        rendered_test_callback: "{{ lookup('ansible.builtin.template', '../templates/upssched-cmd-client.sh.j2') }}"
+      vars:
+        nut_ups_name: example-ups
+        nut_monitor_target_host: localhost
+        nut_monitor_test_mode: true
+        vault_nut_monitor_password: example-only
+
+    - name: Verify monitor test mode is distinct from normal configuration
+      ansible.builtin.assert:
+        that:
+          - "'MONITOR example-ups@localhost 1 upsmon example-only secondary' in rendered_normal_upsmon"
+          - "'MINSUPPLIES 1' in rendered_normal_upsmon"
+          - "'MONITOR example-ups@localhost 0 upsmon example-only secondary' in rendered_test_upsmon"
+          - "'MINSUPPLIES 0' in rendered_test_upsmon"
+          - "'SHUTDOWNCMD \"/usr/bin/logger -t nut-test' in rendered_test_upsmon"
+          - "'PIPEFN /run/nut/upssched-test/upssched.pipe' in rendered_test_schedule"
+          - "'START-TIMER onbatt 5' in rendered_test_schedule"
+          - "'Test mode: shutdown condition met; suppressing forced shutdown.' in rendered_test_callback"
+
+    - name: Create example PVE inventory hosts in memory
+      ansible.builtin.add_host:
+        name: "{{ item.name }}"
+        groups: nut_secondary
+        ansible_host: "{{ item.ip }}"
+        nut_wol_mac: "{{ item.mac }}"
+        nut_shutdown_rank: "{{ item.rank }}"
+      loop:
+        - {name: node1, ip: 192.0.2.1, mac: "02:00:00:00:00:01", rank: 2}
+        - {name: node2, ip: 192.0.2.2, mac: "02:00:00:00:00:02", rank: 1}
+
+    - name: Render configuration from host variables
+      ansible.builtin.set_fact:
+        rendered_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+      vars:
+        nut_ups_name: example-ups
+        nut_coordinator_config: &runtime_base
+          ups_host: 127.0.0.1
+          min_restore_charge_percent: 50
+          ol_stable_seconds: 120
+          runtime_reserve_seconds: 240
+          shutdown_budget_seconds: 180
+          host_boot_timeout_seconds: 180
+          cluster_stable_seconds: 120
+          retry_interval_seconds: 15
+          wol_broadcast: 192.0.2.255
+          wol_port: 9
+
+    - name: Verify host-specific runtime settings
+      ansible.builtin.assert:
+        that:
+          - not rendered_runtime.enabled
+          - rendered_runtime.dry_run
+          - rendered_runtime.ups_name == 'example-ups'
+          - rendered_runtime.ssh.timeout_seconds == 20
+          - rendered_runtime.ssh.inventory_timeout_seconds == 120
+          - rendered_runtime.policy.wol_retry_seconds == 10
+          - rendered_runtime.policy.onbatt_grace_seconds == 30
+          - rendered_runtime.policy.shutdown_runtime_threshold_seconds == 300
+          - rendered_runtime.policy.shutdown_load_threshold_percent == 70
+          - rendered_runtime.nodes | length == 2
+          - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='ip') | first == '192.0.2.1'
+          - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='mac') | first == '02:00:00:00:00:01'
+          - rendered_runtime.nodes | selectattr('name', 'equalto', 'node1') | map(attribute='shutdown_rank') | first == 2
+
+    - name: Render enabled coordinator without dry-run
+      ansible.builtin.set_fact:
+        nut_enabled_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+      vars:
+        nut_coordinator_enabled: true
+        nut_coordinator_dry_run: false
+        nut_coordinator_config: "{{ runtime_base }}"
+        runtime_base: *runtime_base
+
+    - name: Verify coordinator switches are rendered
+      ansible.builtin.assert:
+        that:
+          - nut_enabled_runtime.enabled
+          - not nut_enabled_runtime.dry_run
+
+    - name: Render customized timing values
+      ansible.builtin.set_fact:
+        customized_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+        customized_schedule: "{{ lookup('ansible.builtin.template', '../templates/upssched.conf.j2') }}"
+        customized_callback: "{{ lookup('ansible.builtin.template', '../templates/upssched-cmd-client.sh.j2') }}"
+      vars:
+        nut_upssched_onbatt_timer_seconds: 31
+        nut_upssched_shutdown_runtime_seconds: 321
+        nut_upssched_shutdown_load_percent: 67
+        nut_coordinator_config: "{{ runtime_base | combine({'ssh_timeout_seconds': 37, 'ssh_inventory_timeout_seconds': 150, 'wol_retry_seconds': 13}) }}"
+        runtime_base: *runtime_base
+
+    - name: Verify customized timing values reach runtime configuration
+      ansible.builtin.assert:
+        that:
+          - customized_runtime.ssh.timeout_seconds == 37
+          - customized_runtime.ssh.inventory_timeout_seconds == 150
+          - customized_runtime.policy.wol_retry_seconds == 13
+          - customized_runtime.policy.onbatt_grace_seconds == 31
+          - customized_runtime.policy.shutdown_runtime_threshold_seconds == 321
+          - customized_runtime.policy.shutdown_load_threshold_percent == 67
+          - "'START-TIMER onbatt 31' in customized_schedule"
+          - "'RUNTIME_THRESHOLD=\"321\"' in customized_callback"
+          - "'LOAD_THRESHOLD=\"67\"' in customized_callback"
+
+    - name: Render local fallback configuration
+      ansible.builtin.set_fact:
+        rendered_fallback_callback: "{{ lookup('ansible.builtin.template', '../templates/upssched-cmd-client.sh.j2') }}"
+        rendered_fallback_service: "{{ lookup('ansible.builtin.template', '../templates/local-fallback.service.j2') }}"
+        rendered_fallback_timer: "{{ lookup('ansible.builtin.template', '../templates/local-fallback.timer.j2') }}"
+      vars:
+        nut_local_fallback_enabled: true
+        nut_local_fallback_runtime_seconds: 123
+        nut_monitor_target_host: 192.0.2.10
+        nut_ups_name: example-ups
+
+    - name: Verify local fallback settings
+      ansible.builtin.assert:
+        that:
+          - "'FALLBACK_THRESHOLD=123' in rendered_fallback_callback"
+          - "'example-ups@192.0.2.10' in rendered_fallback_callback"
+          - "'ExecCondition=/usr/bin/systemctl is-active --quiet nut-monitor.service' in rendered_fallback_service"
+          - "'ExecStart=/etc/nut/upssched-cmd runtime-fallback' in rendered_fallback_service"
+          - "'OnUnitInactiveSec=15s' in rendered_fallback_timer"
+
+    - name: Render legacy explicit node and UPS overrides
+      ansible.builtin.set_fact:
+        explicit_runtime: "{{ lookup('ansible.builtin.template', '../templates/runtime.json.j2') | from_json }}"
+      vars:
+        nut_coordinator_config: "{{ runtime_base | combine({'ups_name': 'legacy-ups', 'nodes': legacy_nodes}) }}"
+        runtime_base: *runtime_base
+        legacy_nodes:
+          - {name: legacy, ip: 192.0.2.3, mac: REPLACE, shutdown_rank: 3}
+
+    - name: Verify explicit overrides remain supported
+      ansible.builtin.assert:
+        that:
+          - explicit_runtime.ups_name == 'legacy-ups'
+          - "explicit_runtime.nodes == [{'name': 'legacy', 'ip': '192.0.2.3', 'mac': 'REPLACE', 'shutdown_rank': 3}]"
+
+    - name: Render server users with a custom monitor name
+      ansible.builtin.set_fact:
+        rendered_users: "{{ lookup('ansible.builtin.template', '../templates/upsd.users.j2') }}"
+      vars:
+        nut_monitor_user: custom-monitor
+        vault_nut_admin_password: example-only
+        vault_nut_monitor_password: example-only
+        vault_nut_qnap_admin_password: example-only
+
+    - name: Verify the monitor account uses the configured name
+      ansible.builtin.assert:
+        that:
+          - "'[custom-monitor]' in rendered_users"
