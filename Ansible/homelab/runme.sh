@@ -1,6 +1,12 @@
 #! /bin/bash
 # This script is used to run the ansible playbook for the homelab environment.
 # bash /mnt/c/repos/MSR.DevelopmentEnvironments/Ansible/homelab/runme.sh
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+    echo "Copy individual commands; do not source this file." >&2
+    return 1
+fi
+echo "Copy individual commands; do not execute this file." >&2
+exit 1
 
 cd '/mnt/c/repos/MSR.DevelopmentEnvironments'
 
