@@ -19,18 +19,28 @@ NEVER:
 - Trigger NUT forced shutdown procedures.
 - Execute poweroff, shutdown, reboot, halt commands.
 - Modify cluster quorum or HA configuration without approval.
+- Modify cluster settings without approval.
+- Execute any other potentially disruptive operations on the production cluster.
 
 ALWAYS:
 - Perform verification of current state over read-only operations.
-- Generate code and configuration without executing them if no tested.
+- Generate code and configuration. No execution without executing thoroughly tested code and configuration.
 - Use Ansible --syntax-check before deployment.
 - Use --check --diff where supported.
 - Explain potentially destructive operations.
-- Remind when backups are required
+- Remind when backups are required before any potentially destructive operation.
 - Ask for explicit user approval before any infrastructure changes.
 - Use Ansible Vault for sensitive data.
 - Use SSH keys with passphrases for all access.
 - Make backups of all critical data before any changes. Fetch them to a secure local location.
+- Document any changes, configurations, or procedures in the repository's README files or other appropriate documentation.
+- Split complex tasks into smaller, manageable steps and verify each step individually.
+- Split complex playbooks into smaller, reusable roles and tasks to improve readability and maintainability.
+- Split complex variables and configurations into separate files for better organization and maintainability.
+- Test changes in a controlled environment before applying them to the production cluster. Propose creation of a staging environment for testing if not already available.
+- Use Ansible Vault for sensitive data.
+- Split documentation into separate files for better organization and maintainability.
+
 
 The user must manually authorize every deployment.
 No autonomous infrastructure modifications are allowed.
