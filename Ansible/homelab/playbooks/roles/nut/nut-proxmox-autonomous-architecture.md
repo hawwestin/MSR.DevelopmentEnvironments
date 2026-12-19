@@ -105,7 +105,7 @@ zgody na uruchomienie automatyki.
 
 Obecna implementacja jest etapem developmentu, nie gotowym rozwiązaniem
 produkcyjnym. Nie zweryfikowano jeszcze na PVE 9.2 rzeczywistych odpowiedzi
-HA/Ceph ani semantyki per-OSD `noout`; adresy MAC WOL są placeholderami.
+HA/Ceph ani semantyki globalnej flagi `noout`; adresy MAC WOL są placeholderami.
 Nie zaimplementowano jeszcze prognozowania runtime po WOL pod przewidywanym
 obciążeniem. Nie włączaj runtime ani nie wdrażaj go na hosty przed testem tych
 elementów.
@@ -153,20 +153,13 @@ Do kolejności gości używać metadanych w konfiguracji PVE (np. `startup: orde
 
 ### Kontrola automatycznego startu gości
 
-Aby goście nie wystartowali przed globalnym sprawdzeniem Corosync/Ceph, runtime musi uwzględnić natywny `onboot` Proxmox:
-
-- w manifeście zapisać dla **wszystkich** VM/CT: stan `running/stopped`, HA-managed czy non-HA, `onboot`, `startup`, `type`, `vmid`, nazwę i aktualny node;
-- w fazie przygotowania tymczasowo wyłączyć `onboot` dla non-HA gości, tak aby lokalny `pve-guests` nie uruchomił ich przed decyzją koordynatora;
-  - potwierdzić to jeszcze czy potrzeba. 
-- zachować oryginalne wartości w transakcji i przy pre-COMMIT rollbacku odtworzyć je automatycznie;
-- po WOL i pozytywnej walidacji klastra ręcznie uruchomić tylko non-HA gości, którzy byli `running` w manifeście; użyć aktualnego node z bieżącego odczytu PVE, nie node zapisanego na stałe;
-- przywrócić oryginalne ustawienia `onboot` po udanym recovery;
-  - to może nie być konieczne. Niech się uruchomią.
-- HA-managed goście pozostają w konfiguracji HA podczas `freeze`; po walidacji klastra wykonać `arm-ha`, a HA odtwarza zasoby zgodnie z konfiguracją.
-
-To wymaga testu na PVE 9.2 z Twoimi VM/CT i storages, zanim będzie włączone produkcyjnie. Jeżeli nie chcesz tymczasowo zmieniać `onboot`, alternatywą jest zaakceptowanie, że lokalny Proxmox może uruchomić non-HA gości jeszcze przed końcową walidacją globalnego klastra.
-  
-  Jest OK jeżeli non-HA uruchomią się odrazu. 
+Koordynator zapisuje stan gości i ich metadane w manifeście, ale nie zmienia
+ustawienia `onboot`. Lokalny Proxmox może więc uruchomić gości przed
+zakończeniem walidacji koordynatora, także wtedy, gdy są zależni od Ceph.
+Jeśli taka sytuacja jest niedopuszczalna, operator musi osobno skonfigurować i
+przetestować natywne uruchamianie. Po walidacji koordynator uruchamia
+odpowiednich wcześniej działających gości non-HA; HA-managed pozostają pod
+kontrolą HA po ponownym uzbrojeniu.
 
 ## HA: stosować `freeze`, nie `ignore`
 
@@ -186,7 +179,11 @@ ha-manager crm-command arm-ha
 
 ## Ceph: dynamiczne OSD i własność flag
 
-Nie wpisywać OSD ID ani CRUSH hostów do konfiguracji. Z `ceph osd tree --format json`/OSD mapy wykrywać OSD aktualnie należące do klastra. Przed zmianą zapisać, które już miały `noout`. Dodać `noout` indywidualnie tylko tym OSD, które go nie miały, i zapisać dokładne ID w manifeście transakcji. Przy recovery usunąć (`ceph osd rm-noout`) wyłącznie flagi dodane przez tę transakcję. Nie czyścić ręcznych flag administratora.
+Nie wpisywać OSD ID ani CRUSH hostów do konfiguracji. Wrapper sprawdza flagę
+`noout` w mapie OSD klastra. Obecna implementacja ustawia i usuwa `noout`
+globalnie, nie per OSD. Transakcja zapisuje, czy sama ustawiła flagę; wcześniej
+ustawionej flagi administratora nie należy usuwać. Przed użyciem należy
+zweryfikować zachowanie na testowym klastrze Ceph.
 
 ## Maszyna stanów autonomiczna
 Najważniejsza sprawa > ma to być autonamiczne.
@@ -201,10 +198,10 @@ RUNNING
                             → CLUSTER_OFF / WAIT_FOR_ONLINE
 
 CLUSTER_OFF / WAIT_FOR_ONLINE
-  └─ OL stabilne + charge >= 50% + runtime budget OK
+  └─ OL stabilne + charge >= 50%
        → WOL_ALL_NODES → WAIT_NODES (max 180 s)
-       → WAIT_QUORUM_CEPH → STABILITY_WINDOW (120 s)
-       → RESTORE_CEPH_FLAGS → ARM_HA
+       → WAIT_CLUSTER → STABILITY_WINDOW (120 s)
+       → RESTORE_CEPH_FLAGS → STABILITY_WINDOW → ARM_HA
        → START_NON_HA_FROM_MANIFEST → RUNNING
 
 Dowolna faza boot/recovery + ONBATT spełniające próg shutdown:
@@ -234,18 +231,33 @@ Warunki rozpoczęcia startu:
 
 - UPS status zawiera `OL` i jest stabilny przez 120 s;
 - `battery.charge >= 50`;
-- niezależnie musi być spełniony próg szacowanego runtime dla realnego, prognozowanego obciążenia klastra — nie wolno używać samego SoC jako gwarancji czasu pracy;
-- brak aktywnej transakcji i brak maintenance mode.
+- brak maintenance mode; aktywna transakcja shutdown jest wymagana do recovery.
+
+Obecna implementacja nie prognozuje runtime po wzroście obciążenia; samo SoC
+nie gwarantuje zapasu energii do bezpiecznego zamknięcia.
 
 Następnie:
 
 1. wysłać WOL do wszystkich trzech fizycznych hostów w management VLAN `192.168.50.0/24` (MAC NIC są danymi inventory; nie są VMID);
 2. powtarzać magic packet według krótkiego interwału, maksymalny czas bootu hostów: 180 s;
-3. sprawdzić SSH/IP, Corosync quorum, Ceph MON quorum, OSD i PG;
-4. wymagać 120 s ciągłej stabilności i `OL`;
-5. usunąć tylko własne `noout`, uzbroić HA (`arm-ha`) i dynamicznie uruchomić gości, którzy byli running przed shutdownem i nie są uruchamiani przez HA.
+3. sprawdzić wszystkie skonfigurowane hosty, quorum Corosync, migracje, locki
+   i stan Ceph;
+4. wymagać ciągłej stabilności i `OL`; przy niedostępnym Ceph można uruchomić
+   tylko wcześniej działających gości non-HA bez tagu `ceph`, również gdy brak
+   quorum monitorów Ceph;
+5. po przywróceniu zdrowego Ceph usunąć tylko własne `noout`, ponownie
+   zweryfikować stabilność, uzbroić HA i uruchomić pozostałych gości non-HA.
 
-Przy `ONBATT` w dowolnym momencie bootowania/recovery natychmiast przerwać dalsze startowanie i rozpocząć kontrolowany shutdown. To jest osobna gałąź awaryjna, nie rollback.
+Każda VM i LXC zależna od Ceph musi mieć tag `ceph`. Brak tagu może
+spowodować próbę startu przy niedostępnym storage; automatyczne wykrywanie
+storage nie jest zaimplementowane. HA pozostaje rozbrojone przy niedostępnym
+Ceph, także dla gości HA niezależnych od Ceph. Natywny `onboot` Proxmox nie
+jest kontrolowany przez koordynator i może uruchomić gości wcześniej; patrz
+[operations.md](operations.md#ceph-dependent-guests-and-degraded-recovery).
+
+Przy awaryjnym progu lub `ONBATT` spełniającym próg shutdown podczas recovery
+ponowić próbę rozbrojenia HA, a następnie rozpocząć shutdown nawet gdy
+rozbrojenie się nie powiedzie. To osobna gałąź awaryjna, nie rollback.
 
 ### Budżet 3 + 2 + 3 min
 Wskazówki do określenia parametrów:
@@ -279,7 +291,7 @@ Wskazówki do określenia parametrów:
   - W ostateczności i tak trzeba wszystko wyłączyć.
 - Nieznany guest state, aktywna migracja, lock, nieoczekiwany zasób albo niezgodność snapshotu blokuje COMMIT.
   - ponowne sprawdzenia i ponawianie wyłączenia gości. 
-- Brak jednego hosta przy bootowaniu: nie uzbrajać HA i nie uruchamiać wszystkich workloadów; retry z backoff i alert. Dopuszczenie pracy w trybie degraded wymaga osobnej polityki pool `size/min_size` i testów Ceph.
+- Brak jednego skonfigurowanego hosta przy bootowaniu blokuje recovery; retry i alert. Przy działających hostach tryb degraded dopuszcza wyłącznie nie-HA gości bez tagu `ceph`.
   - potrzeba będzie oznaczyć LXC/ VM które wymagają cepha by nie właczać ich w takiej sytuacji. 
 - NFS/QNAP niedostępny: procedura działa dalej; lokalny journal/state ma pierwszeństwo.
 - Utrata Pi przy ostatnim `OL`: alert i oczekiwanie zgodnie z wybraną polityką. To oznacza, że jeśli zanik zasilania nastąpi podczas niedostępności Pi, Secondary mogą nie poznać nowego `OB`; dopiero niezależna telemetria UPS (SNMP) zamknie tę lukę.

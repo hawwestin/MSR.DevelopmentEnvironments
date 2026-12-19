@@ -181,8 +181,12 @@ deployment. Check mode may still connect to hosts and is not a substitute for
 a safe test environment; `--diff` or inventory output may expose credentials.
 Do not run a real UPS event or enable monitoring/coordinator automation until
 you have verified the NUT configuration, the native critical-battery path,
-SSH identities and host keys, PVE HA status parsing, Ceph per-OSD `noout`
+SSH identities and host keys, PVE HA status parsing, cluster-wide Ceph `noout`
 semantics, quorum behavior, WOL, and recovery under controlled conditions.
+Tag every Ceph-dependent VM/LXC `ceph` and review native `onboot` behavior as
+described in the [operations guide](operations.md#ceph-dependent-guests-and-degraded-recovery).
+The `upsmon.conf` and `upsd.users` tasks suppress diff and log output because
+their rendered templates contain passwords.
 
 
 # Deployment

@@ -3,6 +3,7 @@
 - name: Bootstrap new LXC container
   hosts: proxmox # proxmox host, not the container. Limit to the proxmox host that will host the new LXC container.
   gather_facts: false
+  become: true
   roles:
     - role: lxc_bootstrap
       vars:

@@ -32,7 +32,7 @@ ssh-copy-id -i ~/.ssh/id_rsa_windows.pub root@192.168.50.6
 ## load ssh key for ansible
 ```bash
 eval "$(ssh-agent -s)"
-ssh-add "~/.ssh/id_ansible"
+ssh-add "$HOME/.ssh/id_ansible"
 ssh-add -l
 ```
 

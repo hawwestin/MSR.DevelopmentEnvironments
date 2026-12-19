@@ -46,6 +46,7 @@
   vars:
     automation_validation_hosts: proxmox
     automation_expected_user: ansible_mgr
+    automation_expected_user_ssh_key: ~/.ssh/id_rsa_windows
 
 - name: Verify the provisioned automation account
   ansible.builtin.import_playbook: validate-ansible-access-passwordless.yml

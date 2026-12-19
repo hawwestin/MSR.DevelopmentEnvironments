@@ -26,7 +26,7 @@
 - name: Require Proxmox Corosync quorum
   ansible.builtin.assert:
     that:
-      - "'Quorate: Yes' in nut_validation_corosync.stdout"
+      - nut_validation_corosync.stdout is search('(?m)^\\s*Quorate:\\s*Yes\\s*$')
     fail_msg: "Corosync quorum is not available."
   when: not nut_server | bool
 

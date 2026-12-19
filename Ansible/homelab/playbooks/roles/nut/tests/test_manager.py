@@ -43,6 +43,7 @@ class FakePve:
         self.osd_state = [{"id": 0, "noout": False}]
         self.disarmed = False
         self.preflight_ok = True
+        self.preflight_overrides = {}
         self.update_guest_state = True
         self.mutations = []
         self.preflight_calls = 0
@@ -50,13 +51,19 @@ class FakePve:
 
     def preflight(self):
         self.preflight_calls += 1
-        return {
+        result = {
             "ok": self.preflight_ok,
             "issues": [] if self.preflight_ok else ["test preflight block"],
             "quorate": True,
+            "online_nodes": ["pve1"],
+            "migrations": [],
+            "locks": [],
             "ceph_mon_quorum": True,
             "ceph_health_status": "HEALTH_OK",
+            "ceph_health_checks": {},
         }
+        result.update(self.preflight_overrides)
+        return result
 
     def guests(self):
         return copy.deepcopy(self.guest_state)
@@ -162,6 +169,7 @@ class CoordinatorTests(unittest.TestCase):
             StateStore(self.config["paths"]["state_file"]),
             self.pve,
             clock=lambda: self.now[0],
+            ups_reader=lambda *_: self.ups(),
         )
 
     def tearDown(self):
@@ -194,6 +202,106 @@ class CoordinatorTests(unittest.TestCase):
         self.assertTrue(transaction["committed"])
         self.assertEqual(transaction["shutdown_deadline_at"], self.now[0] + 180)
         self.assertEqual(self.coordinator.state["phase"], PHASE_STOPPING_GUESTS)
+
+    def test_commit_rechecks_ups_and_rolls_back_if_online(self):
+        self.pve.disarmed = True
+        self.coordinator._new_transaction(emergency=False)
+        self.coordinator.ups_reader = lambda *_: self.ups(status="OL")
+        self.coordinator.tick(self.ups())
+        self.assertEqual(self.coordinator.state["phase"], "ROLLING_BACK")
+        self.assertFalse(self.coordinator.state["transaction"]["committed"])
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertEqual(self.coordinator.state["phase"], PHASE_RUNNING)
+        self.assertIn(("clear-noout", "cluster"), self.pve.mutations)
+
+    def test_commit_blocks_on_unavailable_or_incomplete_fresh_telemetry(self):
+        self.pve.disarmed = True
+        self.coordinator._new_transaction(emergency=False)
+        for reading in (OSError("unavailable"), {"ups.status": "OB"}):
+            with self.subTest(reading=reading):
+                def recheck(*_):
+                    if isinstance(reading, Exception):
+                        raise reading
+                    return reading
+                self.coordinator.ups_reader = recheck
+                self.coordinator.tick(self.ups())
+                self.assertEqual(self.coordinator.state["phase"], PHASE_PREPARING)
+                self.assertFalse(self.coordinator.state["transaction"]["committed"])
+
+    def test_commit_recheck_escalates_to_emergency(self):
+        self.pve.disarmed = True
+        self.coordinator._new_transaction(emergency=False)
+        self.coordinator.ups_reader = lambda *_: self.ups(runtime="100")
+        self.coordinator.tick(self.ups())
+        self.assertEqual(self.coordinator.state["phase"], "EMERGENCY_SHUTDOWN")
+        self.assertTrue(self.coordinator.state["transaction"]["emergency"])
+
+    def test_only_verified_owned_noout_warning_is_accepted(self):
+        self.coordinator._new_transaction(emergency=False)
+        tx = self.coordinator.state["transaction"]
+        tx["noout_added"] = ["0"]
+        self.pve.osd_state[0]["noout"] = True
+        preflight = self.pve.preflight()
+        preflight.update({
+            "ok": False,
+            "issues": ["Ceph is not HEALTH_OK"],
+            "ceph_health_status": "HEALTH_WARN",
+            "ceph_health_checks": {
+                "OSDMAP_FLAGS": {"summary": {"message": "noout flag(s) set"}}
+            },
+        })
+        self.assertTrue(self.coordinator._preflight_allows_commit(preflight))
+        preflight["ceph_health_checks"]["OSDMAP_FLAGS"]["summary"]["message"] = "noout,norecover flag(s) set"
+        self.assertFalse(self.coordinator._preflight_allows_commit(preflight))
+        preflight["ceph_health_checks"]["OSDMAP_FLAGS"]["summary"]["message"] = "noout flag(s) set"
+        preflight["ceph_health_checks"]["PG_DEGRADED"] = {}
+        self.assertFalse(self.coordinator._preflight_allows_commit(preflight))
+        del preflight["ceph_health_checks"]["PG_DEGRADED"]
+        tx["noout_added"] = []
+        self.assertFalse(self.coordinator._preflight_allows_commit(preflight))
+        tx["noout_added"] = ["0"]
+        self.pve.osd_state[0]["noout"] = False
+        self.assertFalse(self.coordinator._preflight_allows_commit(preflight))
+
+    def test_owned_noout_warning_does_not_block_normal_commit(self):
+        self.pve.disarmed = True
+        self.coordinator._new_transaction(emergency=False)
+        original_preflight = self.pve.preflight
+
+        def preflight():
+            result = original_preflight()
+            if self.pve.osd_state[0]["noout"]:
+                result.update({
+                    "ok": False,
+                    "issues": ["Ceph is not HEALTH_OK"],
+                    "ceph_health_status": "HEALTH_WARN",
+                    "ceph_health_checks": {
+                        "OSDMAP_FLAGS": {"summary": {"message": "noout flag(s) set"}}
+                    },
+                })
+            return result
+
+        with patch.object(self.pve, "preflight", side_effect=preflight):
+            self.coordinator.tick(self.ups())
+        self.assertTrue(self.coordinator.state["transaction"]["committed"])
+        self.assertEqual(self.coordinator.state["phase"], PHASE_STOPPING_GUESTS)
+
+    def test_rollback_of_interrupted_noout_intent_when_flag_absent(self):
+        self.coordinator._new_transaction(emergency=False)
+        self.coordinator.state["transaction"]["noout_intent"] = ["cluster"]
+        self.coordinator._set_phase("ROLLING_BACK")
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertEqual(self.coordinator.state["phase"], PHASE_RUNNING)
+        self.assertNotIn(("clear-noout", "cluster"), self.pve.mutations)
+
+    def test_rollback_preserves_intent_if_osd_inventory_is_empty(self):
+        self.coordinator._new_transaction(emergency=False)
+        self.coordinator.state["transaction"]["noout_intent"] = ["cluster"]
+        self.coordinator._set_phase("ROLLING_BACK")
+        self.pve.osd_state = []
+        with self.assertRaises(CoordinatorError):
+            self.coordinator.tick(self.ups(status="OL"))
+        self.assertEqual(self.coordinator.state["transaction"]["noout_intent"], ["cluster"])
 
     def test_online_before_commit_rolls_back_owned_changes(self):
         self.coordinator._new_transaction(emergency=False)
@@ -277,17 +385,19 @@ class CoordinatorTests(unittest.TestCase):
             ["qemu:101"],
         )
 
-    def test_degraded_recovery_starts_only_tagged_guests(self):
+    def test_degraded_recovery_does_not_start_ceph_or_ha_guests(self):
         tagged = self.pve.guests()[0]
-        tagged["tags"] = ["nut-degraded-ok"]
+        tagged["tags"] = ["ceph"]
         untagged = dict(tagged, id="102", tags=[])
+        ha_guest = dict(tagged, id="103", tags=[], ha=True)
         self.pve.guest_state = [
             dict(tagged, status="stopped"),
             dict(untagged, status="stopped"),
+            dict(ha_guest, status="stopped"),
         ]
         self.coordinator._new_transaction(emergency=False)
         self.coordinator.state["transaction"]["snapshot"] = {
-            "guests": [tagged, untagged],
+            "guests": [tagged, untagged, ha_guest],
             "osds": [],
             "ha_disarmed": False,
         }
@@ -300,9 +410,10 @@ class CoordinatorTests(unittest.TestCase):
         self.assertTrue(complete)
         self.assertEqual(
             [call for call in self.pve.mutations if call[0] == "guest-start"],
-            [("guest-start", "101")],
+            [("guest-start", "102")],
         )
-        self.assertEqual(self.pve.guest_state[1]["status"], "stopped")
+        self.assertEqual(self.pve.guest_state[0]["status"], "stopped")
+        self.assertEqual(self.pve.guest_state[2]["status"], "stopped")
 
     def test_recovery_does_not_duplicate_started_guest_records(self):
         guest = self.pve.guests()[0]
@@ -321,6 +432,20 @@ class CoordinatorTests(unittest.TestCase):
             ["qemu:101"],
         )
 
+    def test_degraded_recovery_respects_new_ceph_tag_and_ha_membership(self):
+        guest = self.pve.guests()[0]
+        self.coordinator._new_transaction(emergency=False)
+        self.coordinator.state["transaction"]["snapshot"] = {
+            "guests": [guest], "osds": [], "ha_disarmed": False,
+        }
+        self.pve.guest_state[0]["status"] = "stopped"
+        self.pve.guest_state[0]["tags"] = ["ceph"]
+        self.coordinator._start_guests(degraded=True)
+        self.pve.guest_state[0]["tags"] = []
+        self.pve.guest_state[0]["ha"] = True
+        self.coordinator._start_guests(degraded=True)
+        self.assertNotIn(("guest-start", "101"), self.pve.mutations)
+
     def test_wol_waits_for_stable_online_and_sufficient_charge(self):
         self.coordinator._new_transaction(emergency=False)
         self.coordinator._set_phase(PHASE_WAIT_ONLINE)
@@ -333,6 +458,77 @@ class CoordinatorTests(unittest.TestCase):
 
         self.assertIn(("wol",), self.pve.mutations)
         self.assertEqual(self.coordinator.state["phase"], "WAIT_NODES")
+
+    def prepare_recovery(self):
+        guest = self.pve.guests()[0]
+        self.pve.guest_state[0]["status"] = "stopped"
+        self.coordinator._new_transaction(emergency=False)
+        tx = self.coordinator.state["transaction"]
+        tx["snapshot"] = {"guests": [guest], "osds": [], "ha_disarmed": False}
+        tx["recovery_online_since"] = self.now[0] - 120
+        self.coordinator._set_phase("WAIT_CLUSTER")
+        return tx
+
+    def test_ceph_unavailable_allows_only_non_ceph_recovery(self):
+        tx = self.prepare_recovery()
+        self.pve.disarmed = True
+        tx["ha_was_armed"] = True
+        self.pve.preflight_overrides = {
+            "ok": False,
+            "issues": ["Ceph monitor quorum is unavailable", "Ceph is not HEALTH_OK", "Ceph query failed: unavailable"],
+            "ceph_mon_quorum": False,
+            "ceph_health_status": None,
+            "ceph_error": "unavailable",
+        }
+        self.coordinator.tick(self.ups(status="OL"))
+        self.now[0] += 120
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertIn(("guest-start", "101"), self.pve.mutations)
+        self.assertNotIn(("arm-ha",), self.pve.mutations)
+        self.assertEqual(self.coordinator.state["phase"], "DEGRADED_RECOVERY")
+
+    def test_recovery_rechecks_nodes_and_resets_stability_on_failure(self):
+        tx = self.prepare_recovery()
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertEqual(tx["health_stable_since"], self.now[0])
+        self.now[0] += 120
+        self.pve.preflight_overrides = {"online_nodes": []}
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertIsNone(tx["health_stable_since"])
+        self.assertNotIn(("guest-start", "101"), self.pve.mutations)
+        self.pve.preflight_overrides = {}
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertEqual(tx["health_stable_since"], self.now[0])
+        with patch.object(self.pve, "preflight", side_effect=CoordinatorError("offline")):
+            self.coordinator.tick(self.ups(status="OL"))
+        self.assertIsNone(tx["health_stable_since"])
+
+    def test_recovery_power_loss_requests_ha_disarm_again(self):
+        tx = self.prepare_recovery()
+        tx["ha_was_armed"] = True
+        tx["ha_disarm_requested"] = True
+        self.pve.disarmed = False
+        self.coordinator.tick(self.ups(status="OB", runtime="100"))
+        self.assertIn(("disarm-ha",), self.pve.mutations)
+        self.assertEqual(self.coordinator.state["phase"], PHASE_STOPPING_GUESTS)
+
+    def test_degraded_recovery_redisarms_ha_before_starting_guests(self):
+        tx = self.prepare_recovery()
+        tx["ha_was_armed"] = True
+        tx["ha_arm_requested"] = True
+        tx["ha_disarm_requested"] = True
+        self.pve.preflight_overrides = {
+            "ok": False,
+            "issues": ["Ceph is not HEALTH_OK"],
+            "ceph_health_status": "HEALTH_WARN",
+        }
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertIn(("disarm-ha",), self.pve.mutations)
+        self.assertNotIn(("guest-start", "101"), self.pve.mutations)
+        self.coordinator.tick(self.ups(status="OL"))
+        self.now[0] += 120
+        self.coordinator.tick(self.ups(status="OL"))
+        self.assertIn(("guest-start", "101"), self.pve.mutations)
 
     def test_recovery_restores_only_owned_ceph_and_ha_changes(self):
         self.coordinator._new_transaction(emergency=False)
@@ -348,6 +544,8 @@ class CoordinatorTests(unittest.TestCase):
         self.pve.disarmed = True
 
         self.coordinator._finish_recovery()
+        self.assertEqual(self.coordinator.state["phase"], "WAIT_CLUSTER")
+        self.assertNotIn(("arm-ha",), self.pve.mutations)
         self.now[0] += 5
         self.coordinator._finish_recovery()
         self.now[0] += 5
@@ -368,6 +566,7 @@ class CoordinatorTests(unittest.TestCase):
             StateStore(self.config["paths"]["state_file"]),
             self.pve,
             clock=lambda: self.now[0],
+            ups_reader=lambda *_: self.ups(),
         )
         self.coordinator._new_transaction(emergency=False)
 

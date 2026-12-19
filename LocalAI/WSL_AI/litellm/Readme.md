@@ -42,7 +42,7 @@ you can use openssl command to generate random passwords.
 openssl rand -hex 16
 ```
 
-For the initial LiteLLM Admin UI login, set `UI_USERNAME` (defaults to `admin`) and `UI_PASSWORD` in `.env.local`; use a unique password rather than the template placeholder. If `UI_PASSWORD` is unset, LiteLLM accepts `LITELLM_MASTER_KEY` as the UI password. These environment credentials provide shared admin bootstrap access; they are separate from OpenAI API keys and are not a Postgres login. After signing in at `http://localhost:4000/ui`, create and test a named `proxy_admin` account under Internal Users. Once that DB-backed account works, you can disable environment credential login with `general_settings.disable_env_credential_login: true` in `config.yml` and restart LiteLLM. Do not disable it before creating and verifying the database-backed account.
+For the initial LiteLLM Admin UI login, set `UI_USERNAME` (defaults to `admin`) and `UI_PASSWORD` in `.env.local`; use a unique password rather than the template placeholder. If `UI_PASSWORD` is unset, LiteLLM accepts `LITELLM_MASTER_KEY` as the UI password. These environment credentials provide shared admin bootstrap access; they are separate from OpenAI API keys and are not a Postgres login. After signing in at `http://localhost:4000/ui`, create and test a named `proxy_admin` account under Internal Users. Once that DB-backed account works, you can disable environment credential login with `general_settings.disable_env_credential_login: true` in `lm_configs/config_slim.yml` and restart LiteLLM. Do not disable it before creating and verifying the database-backed account.
 
 `LITELLM_OPENWEBUI_KEY` is optional. If unset, Open WebUI initially uses the master key. For regular use, create a virtual key in LiteLLM's Admin UI (`http://localhost:4000/ui`), set it as `LITELLM_OPENWEBUI_KEY` in `.env.local`, then run this from the repository root:
 
@@ -72,19 +72,22 @@ We now need to configure OpenWebUI so it stops communicating directly with Ollam
 
 - (Optional) If you want to test routing only through LiteLLM, disable the toggle next to the direct Ollama connection in the same tab.
 
-When you exit the settings and click the model list in a new chat, you will see **local-qwen-2gb**, **local-qwen2.5-0.5b**, **local-qwen2.5-1.5b**, and **local-llama3.2-1b** served by LiteLLM. Gemini is currently disabled in `config.yml` and is not listed.
+The active slim configuration exposes `local-agent`, `local-coding`,
+`local-general`, `local-autocomplete`, and `local-nomic-embed-text`, subject
+to the virtual key's permissions. Models stored in the LiteLLM database may
+also appear. For Cline, see [vsCode.md](vsCode.md).
 
 ## Reconfigure or add Ollama models
 
 There are two names involved: the Ollama model tag, which must exist in Ollama, and the LiteLLM `model_name`, which is the alias shown to OpenWebUI and sent in API requests.
 
-To make a model available, add its Ollama tag to the pull loop in `setup-models.sh` (or add an `ollama create` command there when using a custom Modelfile), then run the script. It starts Ollama, pulls the listed tags, and creates `qwen-2gb-dev`:
+To make a model available, add its Ollama tag to the pull loop in `setup-models.sh` (or add an `ollama create` command there when using a custom Modelfile), then run the script. It starts Ollama, pulls the listed tags, and creates `qwen-coder-autocomplete`:
 
 ```bash
 bash LocalAI/WSL_AI/litellm/setup-models.sh
 ```
 
-Add a matching entry under `model_list` in `config.yml`. For example, to expose an Ollama tag named `mistral:7b`:
+Add a matching entry under `model_list` in the active `lm_configs/config_slim.yml`. For example, to expose an Ollama tag named `mistral:7b`:
 
 ```yaml
 model_list:
@@ -94,7 +97,7 @@ model_list:
             api_base: "http://ollama:11434"
 ```
 
-Keep `api_base` as `http://ollama:11434` for Compose networking. Give every LiteLLM alias a unique `model_name`; the backend `model` must match the installed Ollama tag exactly. After editing `config.yml`, restart LiteLLM and refresh the model list in OpenWebUI:
+Keep `api_base` as `http://ollama:11434` for Compose networking. Give every LiteLLM alias a unique `model_name`; the backend `model` must match the installed Ollama tag exactly. After editing `lm_configs/config_slim.yml`, restart LiteLLM and refresh the model list in OpenWebUI:
 
 ```bash
 docker compose --env-file LocalAI/WSL_AI/litellm/.env.local -f LocalAI/WSL_AI/litellm/docker-compose.yml up -d --force-recreate litellm

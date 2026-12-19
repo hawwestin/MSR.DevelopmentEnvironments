@@ -76,13 +76,25 @@ def get_corosync_status() -> Dict[str, Any]:
 def get_ceph_status() -> Dict[str, Any]:
     status = run_json(["ceph", "-s", "--format", "json"])
     quorum = run_json(["ceph", "quorum_status", "--format", "json"])
-    health_status = status.get("health", {}).get("status")
-    monitor_count = len(quorum.get("monmap", {}).get("mons", []))
-    quorum_count = len(quorum.get("quorum", []))
-    if not isinstance(health_status, str) or monitor_count < 1:
+    if not isinstance(status, dict) or not isinstance(quorum, dict):
+        raise ControlError("Ceph status response is not an object")
+    health = status.get("health", {})
+    monmap = quorum.get("monmap", {})
+    if not isinstance(health, dict) or not isinstance(monmap, dict):
+        raise ControlError("Ceph status response is incomplete")
+    health_status = health.get("status")
+    checks = health.get("checks")
+    monitors = monmap.get("mons")
+    members = quorum.get("quorum")
+    if not isinstance(monitors, list) or not isinstance(members, list):
+        raise ControlError("Ceph quorum response is incomplete")
+    monitor_count = len(monitors)
+    quorum_count = len(members)
+    if not isinstance(health_status, str) or not isinstance(checks, dict) or monitor_count < 1:
         raise ControlError("Ceph status response is incomplete")
     return {
         "health_status": health_status,
+        "health_checks": checks,
         "monitor_quorum": quorum_count > monitor_count // 2,
         "monitor_count": monitor_count,
         "quorum_count": quorum_count,
@@ -217,7 +229,12 @@ def get_active_migrations(nodes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def get_preflight() -> Dict[str, Any]:
     corosync = get_corosync_status()
-    ceph = get_ceph_status()
+    try:
+        ceph = get_ceph_status()
+        ceph_error = None
+    except ControlError as error:
+        ceph = {"monitor_quorum": False, "health_status": None, "health_checks": None}
+        ceph_error = str(error)
     nodes = get_cluster_nodes()
     guests = get_guests()
     migrations = get_active_migrations(nodes)
@@ -240,6 +257,8 @@ def get_preflight() -> Dict[str, Any]:
         issues.append("Ceph monitor quorum is unavailable")
     if ceph["health_status"] != "HEALTH_OK":
         issues.append("Ceph is not HEALTH_OK")
+    if ceph_error:
+        issues.append("Ceph query failed: {}".format(ceph_error))
     return {
         "ok": not issues,
         "issues": issues,
@@ -248,6 +267,8 @@ def get_preflight() -> Dict[str, Any]:
         "online_nodes": online_nodes,
         "ceph_mon_quorum": ceph["monitor_quorum"],
         "ceph_health_status": ceph["health_status"],
+        "ceph_health_checks": ceph["health_checks"],
+        "ceph_error": ceph_error,
         "migrations": migrations,
         "locks": locks,
     }

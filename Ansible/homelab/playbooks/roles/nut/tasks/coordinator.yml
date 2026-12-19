@@ -42,6 +42,7 @@
   loop:
     - manager.py
     - policy.py
+  notify: Restart NUT coordinator
 
 - name: Check whether coordinator release exists for check mode
   ansible.builtin.stat:
@@ -66,6 +67,7 @@
     owner: root
     group: root
   when: not ansible_check_mode or nut_coordinator_release.stat.exists
+  notify: Restart NUT coordinator
 
 - name: Install coordinator configuration
   ansible.builtin.template:

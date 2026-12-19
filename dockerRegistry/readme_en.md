@@ -26,14 +26,25 @@ web ui registry data volume mounts:
 # Cleanup 
 `Start Garbage Collection (Critical if DELETE_ENABLED is set)`
 
-You have enabled `REGISTRY_STORAGE_DELETE_ENABLED: "true"` and `DELETE_IMAGES=true` in the UI. In Docker Registry, deleting an image via API or UI only removes the manifest (tag), but does not delete the physical layers (blobs) from the `./registry-data` disk. Without regular cleanup, the catalog will grow infinitely.
+Deleting manifests does not immediately remove their blobs. Garbage collection
+is destructive: running it against a writable registry can corrupt concurrent
+pushes. Do not schedule the old `docker exec` command as a cron job.
 
-```bash
-docker exec registry registry garbage-collect /etc/distribution/config.yml --delete-untagged
-```
-Verification: The command will list marked blobs and the number of deleted layers (`blobs marked, X blobs and Y manifests eligible for deletion`), freeing space in `./registry-data`.
+Use an operator-controlled maintenance window:
 
-Automation: Attach this command as a cyclic cron task (e.g., Sunday at 3:00 AM) or a task in your Ansible playbook maintaining this host. (Note: during GC, it is advisable to temporarily stop pushes to avoid race conditions with newly pushed layers).
+1. Back up the registry data and configuration, and verify how to restore them.
+2. Block new writes and drain all in-flight pushes and deletes. Stop every
+   registry instance using this storage, and prevent automatic restarts for the
+   entire operation.
+3. Identify the deployed registry image/version, effective configuration and
+   exact data volume and mount path. The two Compose files in this directory use
+   different images and volume names; do not assume `./registry-data` is used.
+4. Consult that version's registry documentation and run its garbage collector
+   in a one-off container with the **same configuration and storage**, while
+   all serving instances remain stopped. Review the impact before using any
+   option that deletes untagged manifests.
+5. Check the GC result, restart the registry under operator control, and verify
+   representative existing images can be pulled before reopening writes.
 # Access Security (`htpasswd` / Basic Auth)
 Currently, anyone in your local network who accesses the registry address can push or delete images. Even in a home lab, it is worthwhile to impose authorization—especially since image deletion is enabled in the UI.
 
@@ -70,5 +81,7 @@ If you build images based on public images (e.g., `alpine`, `python`, `debian`),
 (This requires adding the environment variable `REGISTRY_PROXY_REMOTEURL: [https://registry-1.docker.io]` to a separate registry instance, as a single registry with proxy enabled enters read-only mode for local pushes).
 
 # Next TODO
-Good practice: Consolidate this entire `docker-compose.yml` file, the `htpasswd` file generation, and the `garbage-collect` cron task into a single Ansible role—just like you do with the other services in your lab.
+Good practice: Consolidate this entire `docker-compose.yml` file and the
+`htpasswd` file generation into an Ansible role. Keep garbage collection an
+operator-controlled offline maintenance procedure.
 . Restoring the entire registry on a fresh `LXC` will then take only a few seconds.

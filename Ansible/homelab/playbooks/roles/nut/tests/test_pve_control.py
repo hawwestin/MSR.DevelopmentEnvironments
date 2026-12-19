@@ -11,6 +11,35 @@ spec.loader.exec_module(control)
 
 
 class PveControlTests(unittest.TestCase):
+    def test_ceph_unavailable_is_reported_without_losing_other_preflight_data(self):
+        with (
+            patch.object(control, "get_corosync_status", return_value={"quorate": True, "node_count": 1}),
+            patch.object(control, "get_ceph_status", side_effect=control.ControlError("monitors unavailable")),
+            patch.object(control, "get_cluster_nodes", return_value=[{"name": "node1", "online": True}]),
+            patch.object(control, "get_guests", return_value=[]),
+            patch.object(control, "get_active_migrations", return_value=[]),
+        ):
+            result = control.get_preflight()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["quorate"])
+        self.assertEqual(result["online_nodes"], ["node1"])
+        self.assertFalse(result["ceph_mon_quorum"])
+        self.assertIn("monitors unavailable", result["ceph_error"])
+
+    def test_invalid_ceph_response_is_not_reported_as_healthy(self):
+        with patch.object(control, "run_json", side_effect=[[], {}]):
+            with self.assertRaises(control.ControlError):
+                control.get_ceph_status()
+
+    def test_ceph_health_checks_are_exposed_with_quorum(self):
+        checks = {"OSDMAP_FLAGS": {"summary": {"message": "noout flag(s) set"}}}
+        status = {"health": {"status": "HEALTH_WARN", "checks": checks}}
+        quorum = {"monmap": {"mons": [{}, {}, {}]}, "quorum": [0, 1]}
+        with patch.object(control, "run_json", side_effect=[status, quorum]):
+            result = control.get_ceph_status()
+        self.assertTrue(result["monitor_quorum"])
+        self.assertEqual(result["health_checks"], checks)
+
     def test_preflight_detects_active_migrations_across_nodes(self):
         nodes = [
             {"name": "node1", "online": True},
@@ -22,7 +51,7 @@ class PveControlTests(unittest.TestCase):
         )
         with (
             patch.object(control, "get_corosync_status", return_value={"quorate": True, "node_count": 2}),
-            patch.object(control, "get_ceph_status", return_value={"monitor_quorum": True, "health_status": "HEALTH_OK"}),
+            patch.object(control, "get_ceph_status", return_value={"monitor_quorum": True, "health_status": "HEALTH_OK", "health_checks": {}}),
             patch.object(control, "get_cluster_nodes", return_value=nodes),
             patch.object(control, "get_guests", return_value=[]),
             patch.object(control, "run_json", side_effect=[[], tasks]) as run_json,

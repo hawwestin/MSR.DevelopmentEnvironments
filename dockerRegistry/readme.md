@@ -26,14 +26,26 @@ web ui registry data volume mounts:
 # Cleanup 
 Uruchomienie Garbage Collection (Krytyczne przy DELETE_ENABLED)
 
-Włączyłeś REGISTRY_STORAGE_DELETE_ENABLED: "true" oraz DELETE_IMAGES=true w UI. W Docker Registry usunięcie obrazu przez API lub UI kasuje tylko manifest (tag), ale nie usuwa fizycznych warstw (blobów) z dysku ./registry-data. Bez regularnego odśmiecania katalog będzie rósł w nieskończoność.
+Usunięcie manifestu nie usuwa natychmiast jego blobów. Garbage collection
+jest operacją destrukcyjną: uruchomienie jej przy działającym zapisie może
+uszkodzić równoczesne push. Nie planuj poprzedniego polecenia `docker exec`
+jako zadania cron.
 
-```bash
-docker exec registry registry garbage-collect /etc/distribution/config.yml --delete-untagged
-```
-Weryfikacja: Polecenie wypisze listę oznaczonych blobów (marking blobs) oraz liczbę usuniętych warstw (blobs marked, X blobs and Y manifests eligible for deletion), zwalniając miejsce w ./registry-data.
+Przeprowadź operację ręcznie w oknie serwisowym:
 
-Automatyzacja: Podepnij to polecenie jako cykliczne zadanie cron (np. w niedzielę o 3:00 w nocy) lub task w Twoim playbooku Ansible utrzymującym ten host. (Uwaga: podczas GC warto na chwilę zatrzymać push, aby uniknąć wyścigu przy świeżo wysyłanych warstwach).
+1. Wykonaj kopię danych i konfiguracji rejestru oraz sprawdź sposób odtworzenia.
+2. Zablokuj nowe zapisy, poczekaj na zakończenie trwających push i usunięć.
+   Zatrzymaj wszystkie instancje rejestru korzystające z tych danych i zapobiegaj
+   ich automatycznemu uruchomieniu przez cały czas operacji.
+3. Ustal faktycznie używany obraz i wersję rejestru, konfigurację, wolumen oraz
+   ścieżkę montowania. Pliki Compose w tym katalogu używają różnych obrazów i
+   nazw wolumenów; nie zakładaj, że dane znajdują się w `./registry-data`.
+4. Sprawdź dokumentację używanej wersji i uruchom garbage collector w
+   jednorazowym kontenerze z **tą samą konfiguracją i danymi**, gdy wszystkie
+   instancje serwujące pozostają wyłączone. Przed użyciem opcji usuwania
+   nieotagowanych manifestów sprawdź jej skutki.
+5. Sprawdź wynik GC, uruchom rejestr pod kontrolą operatora i zweryfikuj
+   pobieranie przykładowych istniejących obrazów przed przywróceniem zapisu.
 # Zabezpieczenie dostępu (htpasswd / Basic Auth)
 Obecnie każdy w Twojej sieci lokalnej, kto trafi na adres rejestru, może wypchnąć (push) lub skasować obraz. Nawet w domowym labie warto nałożyć autoryzację — tym bardziej że w UI masz włączone usuwanie obrazów.
 
@@ -70,5 +82,7 @@ Jeśli budujesz obrazy na bazie publicznych obrazów (np. alpine, python, debian
 (Wymaga to dodania zmiennej REGISTRY_PROXY_REMOTEURL: [https://registry-1.docker.io](https://registry-1.docker.io) w osobnej instancji rejestru, ponieważ pojedynczy rejestr z włączonym proxy przechodzi w tryb tylko do odczytu dla lokalnych pushy).
 
 # Next TODO
-Dobra praktyka na koniec: Zamknij cały ten plik docker-compose.yml, generowanie pliku htpasswd oraz zadanie cron dla garbage-collect w jedną rolę Ansible — dokładnie tak, jak robisz to z pozostałymi usługami w swoim labie
+Dobra praktyka na koniec: Zamknij plik docker-compose.yml i generowanie pliku
+htpasswd w roli Ansible. Garbage collection pozostaw jako kontrolowaną przez
+operatora procedurę offline.
 . Odtworzenie całego rejestru na świeżym LXC zajmie wtedy kilkanaście sekund.

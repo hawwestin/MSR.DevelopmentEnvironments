@@ -30,6 +30,6 @@
     state: absent
     manage_dir: true
     exclusive: false
-  loop: "{{ bootstrap_user.oldauthorized_keys }}"
+  loop: "{{ bootstrap_user.oldauthorized_keys | default([]) }}"
   loop_control:
     loop_var: operator_key

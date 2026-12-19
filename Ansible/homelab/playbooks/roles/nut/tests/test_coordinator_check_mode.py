@@ -20,6 +20,8 @@ class CoordinatorCheckModeTests(unittest.TestCase):
         self.release = self.runtime / "1.0.0"
         self.link = self.runtime / "current"
         self.unit = self.root / "nut-cluster-manager.service"
+        self.source = self.root / "source"
+        self.source.mkdir()
         self.tasks = {}
         for task in TASKS_FILE.read_text().split("\n- name: "):
             task = task.removeprefix("- name: ")
@@ -51,6 +53,8 @@ class CoordinatorCheckModeTests(unittest.TestCase):
             f"group: {grp.getgrgid(os.getgid()).gr_name}"
         ).replace(
             "group: nut,", f"group: {grp.getgrgid(os.getgid()).gr_name},"
+        ).replace(
+            'src: "{{ item }}"', f'src: "{self.source}/{{{{ item }}}}"'
         )
         playbook = self.root / "playbook.yml"
         playbook.write_text(
@@ -60,6 +64,10 @@ class CoordinatorCheckModeTests(unittest.TestCase):
             "  vars:\n"
             "    nut_coordinator_enabled: false\n"
             f"    nut_coordinator_events_dir: {self.root / 'events'}\n"
+            "  handlers:\n"
+            "    - name: Restart NUT coordinator\n"
+            "      ansible.builtin.debug:\n"
+            "        msg: coordinator restart notified\n"
             "  tasks:\n"
             + textwrap.indent(task_text, "    ") + "\n"
         )
@@ -125,6 +133,22 @@ class CoordinatorCheckModeTests(unittest.TestCase):
         result = self.run_tasks(names, check_mode=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("changed=0", result.stdout)
+
+    def test_python_code_change_notifies_restart(self):
+        self.release.mkdir(parents=True)
+        for name in ("manager.py", "policy.py"):
+            (self.source / name).write_text("original\n")
+        names = ["Install coordinator Python modules"]
+        result = self.run_tasks(names, check_mode=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("coordinator restart notified", result.stdout)
+        result = self.run_tasks(names, check_mode=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("coordinator restart notified", result.stdout)
+        (self.source / "policy.py").write_text("updated\n")
+        result = self.run_tasks(names, check_mode=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("coordinator restart notified", result.stdout)
 
 
 if __name__ == "__main__":

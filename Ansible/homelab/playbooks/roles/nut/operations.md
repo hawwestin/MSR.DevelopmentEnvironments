@@ -178,6 +178,31 @@ coordinator proceeds through shutdown and then waits for online power,
 `ol_stable_seconds` (120 seconds) before sending WOL. Recovery does not yet
 predict whether the UPS can support the load after hosts restart.
 
+### Ceph-dependent guests and degraded recovery
+
+Before enabling the coordinator, tag **every** VM and LXC that depends on
+Ceph storage with the Proxmox tag `ceph`. The coordinator uses tags captured
+in its shutdown snapshot, not automatic storage detection; it also checks
+current tags before starting a guest. An untagged Ceph-dependent guest may
+start while its storage is unavailable. Review tags after storage changes.
+The former `nut-degraded-ok` tag is not required.
+
+After all configured nodes are online, Corosync has quorum, there are no
+migrations or locks, and the recovery stability delay has elapsed, the
+coordinator may start previously running non-HA guests without the `ceph`
+tag even if Ceph health or monitor quorum is unavailable. Ceph-tagged guests
+wait for healthy Ceph. HA remains disarmed during degraded recovery, so even
+non-Ceph HA guests wait. Failed non-Ceph health checks reset the stability
+window. A verified warning caused solely by the transaction's own cluster-wide
+`noout` flag is allowed; other Ceph warnings are degraded. After clearing its
+own flag, the coordinator checks stability again before re-arming HA.
+
+The coordinator does not disable Proxmox's native `onboot` behavior. Guests
+can therefore start independently of these coordinator checks; configure and
+test native startup separately if the Ceph gate is required. If power fails
+again during recovery, the coordinator tries to disarm HA again but proceeds
+with emergency shutdown even if the request fails.
+
 ## Prerequisites for a real outage test
 
 - Verify recent backups and a manual recovery plan, including physical access

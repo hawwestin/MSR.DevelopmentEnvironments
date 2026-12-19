@@ -1,3 +1,9 @@
+The provisioned `ansible_mgr` uses passwordless sudo; LXC inventory entries
+must use `ansible_become_method: sudo`. The Proxmox validation uses the
+private key matching its configured `ansible_mgr` public key. For minimal
+Debian/Ubuntu VMs bootstrapped with `su`, the VM playbook first installs
+Python and sudo through the raw preparation role, then validates the `vm`
+group. Review and approve bootstrap changes before applying them.
 
 Proxmox
 ```bash

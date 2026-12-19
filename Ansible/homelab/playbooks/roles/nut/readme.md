@@ -71,6 +71,11 @@ reserve use the best-effort shutdown path.
 After COMMIT, guest shutdown has a 180-second budget; any unconfirmed guests
 are recorded before node shutdown continues.
 
+Recovery distinguishes guests using the `ceph` tag; tag all Ceph-dependent
+VMs and LXCs before use. Native Proxmox `onboot` is independent of the
+coordinator. See [degraded recovery](operations.md#ceph-dependent-guests-and-degraded-recovery)
+for the safety requirements and limitations.
+
 The read-only preflight run on 2026-11-02 found `nut-monitor` active and
 enabled on `pve2` and `opti3050` (inactive and disabled on `opti3040`). These
 PVE monitors are secondary clients with power value 1 and `MINSUPPLIES 1`;

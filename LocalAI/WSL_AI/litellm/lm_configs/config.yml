@@ -67,7 +67,7 @@ model_list:
   # Local small models with VRAM limit
   - model_name: local-qwen-2gb
     litellm_params:
-      model: ollama/qwen-2gb-dev
+      model: ollama/qwen-coder-autocomplete
       api_base: "http://ollama:11434"
     model_info:
       supports_function_calling: true

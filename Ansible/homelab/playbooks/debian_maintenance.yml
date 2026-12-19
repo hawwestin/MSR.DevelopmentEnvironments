@@ -33,6 +33,7 @@
         - name: Report unhealthy services
           debug:
             msg: "CRITICAL: Service {{ item.item }} is NOT running or failed to start!"
+          loop: "{{ service_status.results }}"
           when: 
-            - item.failed 
+            - item.failed | default(false)
             - item.item != 'mysql' # Example: ignore a specific service if needed

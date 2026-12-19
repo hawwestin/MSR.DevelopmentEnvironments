@@ -96,5 +96,5 @@
     loop_var: bootstrap_user
     label: "{{ bootstrap_user.name }}"
   when: >-
-    (not (bootstrap_user.sudo | default(false) | bool)) or
+    (not (bootstrap_user.sudo | default(false) | bool)) and
     (not (bootstrap_user.sudo_commands | default([]) | length > 0))

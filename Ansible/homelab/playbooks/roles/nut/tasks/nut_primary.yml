@@ -42,6 +42,8 @@
     group: nut
     mode: '0640'
   when: nut_server | bool
+  no_log: true
+  diff: false
   notify: Restart NUT server
   
   

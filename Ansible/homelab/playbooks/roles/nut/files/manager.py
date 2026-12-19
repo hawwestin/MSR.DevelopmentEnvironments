@@ -24,6 +24,7 @@ if __package__:
         is_online,
         read_ups,
         shutdown_threshold_met,
+        ups_load_percent,
     )
 else:
     from policy import (
@@ -34,6 +35,7 @@ else:
         is_online,
         read_ups,
         shutdown_threshold_met,
+        ups_load_percent,
     )
 
 
@@ -530,11 +532,13 @@ class Coordinator:
         store: StateStore,
         pve: PveBackend,
         clock=time.time,
+        ups_reader=read_ups,
     ) -> None:
         self.config = config
         self.store = store
         self.pve = pve
         self.clock = clock
+        self.ups_reader = ups_reader
         self.policy = config["policy"]
         self.state = store.load()
         self.dry_run = bool(config["dry_run"])
@@ -719,7 +723,7 @@ class Coordinator:
         tx = self.state["transaction"]
         try:
             preflight = self.pve.preflight()
-            if not preflight["ok"]:
+            if not self._preflight_allows_commit(preflight):
                 tx["last_error"] = "; ".join(preflight.get("issues", []))
                 self._save()
                 LOG.warning("preflight blocked COMMIT: %s", tx["last_error"])
@@ -784,21 +788,37 @@ class Coordinator:
                             tx["ha_disarm_last_attempt_at"] = None
                             self._save()
                             raise
-                    if self.dry_run:
-                        tx["committed"] = True
-                        tx["shutdown_deadline_at"] = self.clock() + int(
-                            self.policy["shutdown_budget_seconds"]
-                        )
-                        self._set_phase(PHASE_STOPPING_GUESTS)
-                    else:
+                    if not self.dry_run:
                         LOG.info("waiting for HA to reach disarmed state")
-                    return
+                        return
 
             final_preflight = self.pve.preflight()
-            if not final_preflight["ok"]:
+            if not self._preflight_allows_commit(final_preflight):
                 tx["last_error"] = "; ".join(final_preflight.get("issues", []))
                 self._save()
                 LOG.warning("final preflight blocked COMMIT: %s", tx["last_error"])
+                return
+
+            try:
+                latest_ups = self.ups_reader(
+                    self.config["ups_name"], self.config["ups_host"]
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                LOG.error("UPS recheck before COMMIT failed: %s", error)
+                return
+            if self._emergency_due(latest_ups, []):
+                tx["emergency"] = True
+                self._set_phase(PHASE_EMERGENCY)
+                return
+            if is_online(latest_ups):
+                self._set_phase(PHASE_ROLLING_BACK)
+                return
+            if (
+                not is_on_battery(latest_ups)
+                or battery_runtime_seconds(latest_ups) is None
+                or ups_load_percent(latest_ups) is None
+            ):
+                LOG.warning("UPS recheck before COMMIT is incomplete; COMMIT blocked")
                 return
 
             tx["committed"] = True
@@ -810,6 +830,55 @@ class Coordinator:
             tx["last_error"] = str(error)
             self._save()
             LOG.exception("pre-commit operation failed; will retry")
+
+    def _ceph_healthy(self, preflight: Dict[str, Any]) -> bool:
+        if not preflight.get("ceph_mon_quorum"):
+            return False
+        if preflight.get("ceph_health_status") == "HEALTH_OK":
+            return True
+        tx = self.state["transaction"]
+        checks = preflight.get("ceph_health_checks")
+        if (
+            preflight.get("ceph_health_status") != "HEALTH_WARN"
+            or not tx["noout_added"]
+            or not isinstance(checks, dict)
+            or set(checks) != {"OSDMAP_FLAGS"}
+        ):
+            return False
+        check = checks["OSDMAP_FLAGS"]
+        if not isinstance(check, dict) or not isinstance(check.get("summary"), dict):
+            return False
+        if check["summary"].get("message") != "noout flag(s) set":
+            return False
+        osds = self.pve.osds()
+        return bool(osds) and all(osd["noout"] for osd in osds)
+
+    def _preflight_allows_commit(self, preflight: Dict[str, Any]) -> bool:
+        return (
+            self._non_ceph_preflight_ok(preflight)
+            and self._ceph_healthy(preflight)
+        )
+
+    def _non_ceph_preflight_ok(self, preflight: Dict[str, Any]) -> bool:
+        online = preflight.get("online_nodes")
+        issues = preflight.get("issues")
+        return (
+            preflight.get("quorate") is True
+            and isinstance(online, list)
+            and all(isinstance(node, str) for node in online)
+            and set(self.pve.nodes_by_name).issubset(set(online))
+            and preflight.get("migrations") == []
+            and preflight.get("locks") == []
+            and isinstance(issues, list)
+            and all(
+                isinstance(issue, str)
+                and (
+                    issue in ("Ceph monitor quorum is unavailable", "Ceph is not HEALTH_OK")
+                    or issue.startswith("Ceph query failed: ")
+                )
+                for issue in issues
+            )
+        )
 
     def _best_effort_prepare(self) -> None:
         tx = self.state["transaction"]
@@ -846,6 +915,8 @@ class Coordinator:
                 str(osd["id"]): osd["noout"]
                 for osd in self.pve.osds()
             }
+            if not current_osds:
+                raise CoordinatorError("Cannot verify cluster noout with an empty OSD inventory")
             if any(current_osds.values()):
                 self._mutate(
                     "clear transaction-owned cluster-wide noout",
@@ -886,7 +957,7 @@ class Coordinator:
         if uncertain:
             LOG.critical(
                 "rollback included OSD flag operations interrupted before confirmation: %s",
-                ", ".join(sorted(uncertain, key=int)),
+                ", ".join(sorted(uncertain)),
             )
         self.state = self.store.initial()
         self._save()
@@ -1097,9 +1168,16 @@ class Coordinator:
             tx["shutdown_nodes"] = {}
             tx["boot_started_at"] = None
             tx["emergency"] = True
+            tx["ha_disarm_requested"] = False
+            tx["ha_disarm_last_attempt_at"] = None
+            self._save()
+            self._best_effort_prepare()
             self._set_phase(PHASE_STOPPING_GUESTS)
             return
         if Path(self.config["paths"]["maintenance_file"]).exists():
+            self.state["transaction"]["health_stable_since"] = None
+            self.state["transaction"]["health_mode"] = None
+            self._save()
             return
         if not ups or not is_online(ups):
             self.state["transaction"]["recovery_online_since"] = None
@@ -1111,6 +1189,8 @@ class Coordinator:
         charge = battery_charge(ups)
         if charge is None or charge < float(self.policy["minimum_restore_charge_percent"]):
             tx["recovery_online_since"] = None
+            tx["health_stable_since"] = None
+            tx["health_mode"] = None
             self._save()
             return
         if tx["recovery_online_since"] is None:
@@ -1152,15 +1232,49 @@ class Coordinator:
             self._set_phase(PHASE_WAIT_CLUSTER)
         try:
             preflight = self.pve.preflight()
+            non_ceph_ok = self._non_ceph_preflight_ok(preflight)
+            healthy = self._ceph_healthy(preflight) if non_ceph_ok else False
         except CoordinatorError:
             LOG.exception("cluster health query failed; recovery remains blocked")
-            return
-        if not preflight.get("quorate") or not preflight.get("ceph_mon_quorum"):
             tx["health_stable_since"] = None
             tx["health_mode"] = None
             self._save()
             return
-        healthy = preflight.get("ceph_health_status") == "HEALTH_OK"
+        if not non_ceph_ok:
+            LOG.warning("non-Ceph recovery preflight blocked: %s", preflight.get("issues"))
+            tx["health_stable_since"] = None
+            tx["health_mode"] = None
+            self._save()
+            return
+        if preflight.get("ceph_error"):
+            LOG.warning("Ceph unavailable during recovery: %s", preflight["ceph_error"])
+        if not healthy:
+            try:
+                if not self.pve.ha_status()["disarmed"]:
+                    if tx["ha_arm_requested"]:
+                        tx["ha_disarm_requested"] = False
+                        tx["ha_disarm_last_attempt_at"] = None
+                        tx["ha_arm_requested"] = False
+                        self._save()
+                    last_attempt = tx["ha_disarm_last_attempt_at"]
+                    if last_attempt is None or now - float(last_attempt) >= int(
+                        self.policy["retry_interval_seconds"]
+                    ):
+                        tx["ha_disarm_requested"] = True
+                        tx["ha_disarm_last_attempt_at"] = now
+                        self._save()
+                        self._mutate("disarm HA during degraded recovery", self.pve.disarm_ha)
+                    tx["health_stable_since"] = None
+                    tx["health_mode"] = None
+                    self._save()
+                    LOG.warning("waiting for HA to be disarmed before degraded recovery")
+                    return
+            except CoordinatorError:
+                tx["health_stable_since"] = None
+                tx["health_mode"] = None
+                self._save()
+                LOG.exception("cannot confirm HA disarm; degraded recovery blocked")
+                return
         health_mode = "healthy" if healthy else "degraded"
         if tx["health_mode"] != health_mode:
             tx["health_mode"] = health_mode
@@ -1213,8 +1327,6 @@ class Coordinator:
             identity = (str(guest["id"]), guest["type"])
             if guest["ha"]:
                 continue
-            if degraded and "nut-degraded-ok" not in guest["tags"]:
-                continue
             eligible.append(guest)
         eligible.sort(
             key=lambda guest: (
@@ -1231,6 +1343,10 @@ class Coordinator:
                 raise CoordinatorError(
                     "Guest {} disappeared during recovery".format(identity)
                 )
+            if latest["ha"]:
+                continue
+            if degraded and ("ceph" in guest["tags"] or "ceph" in latest["tags"]):
+                continue
             if latest["status"] not in ("running", "stopped"):
                 raise CoordinatorError(
                     "Guest {} has unknown state during recovery".format(identity)
@@ -1279,7 +1395,10 @@ class Coordinator:
                             return
                 tx["noout_added"] = []
                 tx["noout_intent"] = []
-                self._save()
+                tx["health_stable_since"] = None
+                tx["health_mode"] = None
+                self._set_phase(PHASE_WAIT_CLUSTER)
+                return
             if tx["ha_was_armed"]:
                 if self.pve.ha_status()["disarmed"]:
                     last_attempt = tx["ha_arm_last_attempt_at"]
