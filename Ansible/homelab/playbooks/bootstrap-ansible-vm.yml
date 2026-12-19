@@ -32,6 +32,11 @@
       no_log: true
       tags: [always]
 
+    - name: Prepare minimal Debian guests before Python-based bootstrap
+      ansible.builtin.include_role:
+        name: linux_bootstrap_debian
+      when: linux_bootstrap_prepare_debian | bool
+
   roles:
     - role: linux_bootstrap_debian
       when: linux_bootstrap_prepare_debian | bool
