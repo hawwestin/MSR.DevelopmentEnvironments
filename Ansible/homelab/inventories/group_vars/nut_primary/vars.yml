@@ -5,3 +5,10 @@ nut_monitor_shutdownexit: "yes"
 nut_monitor_target_host: "localhost"
 
 nut_monitor_hostsync_seconds: "{{ nut_monitor_primary_hostsync_seconds }}"
+
+nut_ups_driver: usbhid-ups
+nut_ups_port: auto
+nut_ups_vendor_id: '0764'
+nut_ups_product_id: '0601'
+nut_ups_serial: "{{ vault_nut_ups_serial }}"
+nut_ups_description: CPS CP1600EPFCLCD
