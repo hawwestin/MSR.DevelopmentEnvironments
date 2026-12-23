@@ -129,7 +129,7 @@ systemctl is-enabled nut-local-fallback.timer
 upsc CBSups@192.168.50.20 ups.status
 ```
 
-With the settings above, the timer should be inactive and disabled. A
+With the settings above, the timer should be `inactive` and `disabled`. A
 non-active/non-enabled `systemctl` check returns a nonzero exit status; compare
 the displayed state rather than treating that alone as a failure. `upsc`
 should return the live UPS status, normally containing `OL` while on mains.
@@ -165,6 +165,19 @@ shutdown.` For `OL`, expect `No shutdown triggered: runtime/load below
 approved policy.` The callback uses these test variables only when rendered
 in monitor test mode. This does not test the independent fallback: its
 `runtime-fallback` path always reads real UPS telemetry.
+
+Test results 
+```bash
+root@opti3040:~# sudo -A env UPSNAME=CBSups@192.168.50.20 NUT_TEST_UPS_STATUS=OB NUT_TEST_BATTERY_RUNTIME=0 NUT_TEST_UPS_LOAD=100 /etc/nut/upssched-cmd shutdowncritical
+root@opti3040:~# sudo -A env UPSNAME=CBSups@192.168.50.20 NUT_TEST_UPS_STATUS=OL NUT_TEST_BATTERY_RUNTIME=0 NUT_TEST_UPS_LOAD=100 /etc/nut/upssched-cmd shutdowncritical
+root@opti3040:~# journalctl -t upssched-cmd --since "5 minutes ago" --no-pager
+Dec 23 22:49:09 opti3040 upssched-cmd[1764563]: event=shutdowncritical upsname=CBSups@192.168.50.20 notifytype=shutdowncritical status=OB runtime=0s load=100%
+Dec 23 22:49:09 opti3040 upssched-cmd[1764565]: Shutdown-critical notification received. status=OB runtime=0s load=100%
+Dec 23 22:49:09 opti3040 upssched-cmd[1764567]: Test mode: shutdown condition met; suppressing forced shutdown.
+Dec 23 22:49:14 opti3040 upssched-cmd[1764664]: event=shutdowncritical upsname=CBSups@192.168.50.20 notifytype=shutdowncritical status=OL runtime=0s load=100%
+Dec 23 22:49:14 opti3040 upssched-cmd[1764666]: Shutdown-critical notification received. status=OL runtime=0s load=100%
+Dec 23 22:49:14 opti3040 upssched-cmd[1764668]: No shutdown triggered: runtime/load below approved policy.
+```
 
 ## 5. Check the coordinator and UPS
 
@@ -328,7 +341,7 @@ differences; do not mutate HA/Ceph to test this runbook.
 
 To also check the coordinator's actual SSH identity, strict host-key trust and
 restricted sudo path, run this **read-only** `preflight` from the primary.
-The example is for `pve2`; use the node name and IP from the deployed runtime
+The example is for `opti3040`; use the node name and IP from the deployed runtime
 configuration for each other node. Substitute the configured user and paths
 if customized:
 
@@ -337,8 +350,8 @@ sudo -A -u nutcoord ssh -i /etc/nut-cluster/ssh/id_ansible_nut \
   -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
   -o UserKnownHostsFile=/etc/nut-cluster/ssh/known_hosts \
   -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=6 \
-  -o HostName=192.168.50.5 -o HostKeyAlias=pve2 \
-  ansible_nut@pve2 sudo -n /usr/local/sbin/nut-pve-control preflight
+  -o HostName=192.168.50.6 -o HostKeyAlias=opti3040 \
+  ansible_nut@opti3040 sudo -n /usr/local/sbin/nut-pve-control preflight
 ```
 
 Expect a JSON result with `ok: true`. Authentication, host-key, sudo or
