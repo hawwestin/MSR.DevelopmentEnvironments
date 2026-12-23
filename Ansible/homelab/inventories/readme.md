@@ -1,5 +1,9 @@
 # References
 - https://docs.ansible.com/projects/ansible/latest/inventory_guide/intro_inventory.html
+- Static homelab inventories are [inventory.yml](inventory.yml) and
+  [hosts.yml](hosts.yml). Their addresses, groups and SSH settings are examples
+  to adapt. NUT-specific setup is documented in the
+  [NUT deployment guide](../playbooks/roles/nut/deployment.md).
 
 # Diagnostic
 **IMPORTANT:** Always set the ANSIBLE_CONFIG environment variable before running playbooks:
@@ -17,18 +21,18 @@ ansible --list-hosts new
 ansible new -m ping
 
 ansible -a "hostname" new
+
+ansible-inventory --host 192.168.50.1 
 ```
 
-# known hosts
+# use  ssh-agent
 ```bash
-ssh-keyscan -H 192.168.100.14 >> ~/.ssh/known_hosts
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_rsa_windows
+ssh-add ~/.ssh/id_ansible
+ssh-add ~/.ssh/id_pfsense # TODO 
+ssh-add -l
 ```
-# 
-```bash
-ssh-copy-id -i ~/.ssh/id_ansible.pub ansible_mgr@192.168.100.100
-ssh-copy-id -i ~/.ssh/id_rsa_windows.pub root@192.168.50.6
-```
-
 
 # host setup
 ```bash

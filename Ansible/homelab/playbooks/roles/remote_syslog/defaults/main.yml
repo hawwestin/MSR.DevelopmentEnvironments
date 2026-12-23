@@ -1,0 +1,7 @@
+---
+qnap_syslog_host: 192.168.50.247
+qnap_syslog_port: 514
+# Disk-assisted queue cap; logs are held here while the collector is down.
+remote_syslog_queue_max_disk: 256m
+# Skip forwarding routine sudo/cron session lines (local logs keep them).
+remote_syslog_drop_noise: true

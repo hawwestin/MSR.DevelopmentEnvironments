@@ -1,0 +1,39 @@
+- name: Install root-owned Proxmox control wrapper
+  ansible.builtin.copy:
+    src: nut-pve-control.py
+    dest: /usr/local/sbin/nut-pve-control
+    owner: root
+    group: root
+    mode: "0750"
+  when: not nut_server | bool
+
+- name: Validate coordinator public key source on the controller
+  ansible.builtin.stat:
+    path: "{{ nut_coordinator_ssh_public_key_src }}"
+  delegate_to: localhost
+  become: false
+  register: nut_coordinator_public_key_source
+  when:
+    - not nut_server | bool
+    - nut_coordinator_enabled | bool
+
+- name: Require coordinator public key source
+  ansible.builtin.assert:
+    that:
+      - nut_coordinator_public_key_source.stat.exists
+    fail_msg: The configured NUT runtime SSH public key is missing on the controller.
+  when:
+    - not nut_server | bool
+    - nut_coordinator_enabled | bool
+
+- name: Authorize coordinator key for the restricted Proxmox account
+  ansible.posix.authorized_key:
+    user: "{{ nut_coordinator_ssh_user }}"
+    key: "{{ lookup('file', nut_coordinator_ssh_public_key_src) }}"
+    state: present
+    manage_dir: true
+    exclusive: false
+  when:
+    - not nut_server | bool
+    - nut_coordinator_enabled | bool
+

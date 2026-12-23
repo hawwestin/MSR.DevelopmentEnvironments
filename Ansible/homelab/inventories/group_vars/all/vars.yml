@@ -1,0 +1,15 @@
+# Default Ansible access variables for all hosts. These can be overridden in host_vars or group_vars for specific hosts or groups.
+default_ansible_become_pass: "{{ vault_default_become_pass }}"
+# ansible_user: ansible_mgr
+ansible_ssh_private_key_file: ~/.ssh/id_ansible
+
+vm_bootstrap_credentials_user: root
+vm_bootstrap_credentials_become_method: sudo
+
+# One NUT primary is assumed; its address comes from hosts.yml.
+nut_primary_ip: "{{ hostvars[groups['nut_primary'][0]].ansible_host }}"
+
+ansible_mgr_keys:
+  - "{{ lookup('file', '~/.ssh/id_ansible.pub') }}"
+ansible_nut_keys:
+  - "{{ lookup('file', '~/.ssh/id_ansible_nut.pub') }}"
