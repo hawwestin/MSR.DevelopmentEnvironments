@@ -46,6 +46,7 @@ model_list:
     litellm_params:
       model: ollama/nomic-embed-text-v2-moe:latest 
       api_base: http://ollama:11434
+      keep_alive: 5m
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
