@@ -26,7 +26,9 @@
     # Zasoby (CPU / RAM)
     vm_sockets: 1
     vm_cores: 4
+    vm_numa: 0
     vm_cpu_type: "x86-64-v3"
+    vm_cpu_flags: "+aes;+hv-evmcs;+pcid;+spec-ctrl"
     vm_memory_mb: 4096
     vm_balloon_mb: 2048
 
@@ -73,15 +75,16 @@
           ide2: "{{ vm_iso_storage }}:iso/{{ vm_iso_file }},media=cdrom"
         boot: "order=scsi0;ide2"
 
-        # Dyski SCSI (z Discard, IO thread i SSD emulation)
+        # Dyski SCSI
         scsi:
-          scsi0: "{{ vm_disk_storage }}:{{ vm_scsi0_size_gb }},discard=on,iothread=1,ssd=1"
-          scsi1: "{{ vm_disk_storage }}:{{ vm_scsi1_size_gb }},discard=on,iothread=1,ssd=1"
+          scsi0: "{{ vm_disk_storage }}:{{ vm_scsi0_size_gb }},discard=on,ssd=on,iothread=on"
+          scsi1: "{{ vm_disk_storage }}:{{ vm_scsi1_size_gb }},discard=on,ssd=on,iothread=on"
 
         # CPU & RAM
         sockets: "{{ vm_sockets }}"
         cores: "{{ vm_cores }}"
-        cpu: "{{ vm_cpu_type }}"
+        numa_enabled: "{{ vm_numa | bool }}"
+        cpu: "{{ vm_cpu_type }}{{ ',flags=' ~ vm_cpu_flags if vm_cpu_flags | length > 0 else '' }}"
         memory: "{{ vm_memory_mb }}"
         balloon: "{{ vm_balloon_mb }}"
 
