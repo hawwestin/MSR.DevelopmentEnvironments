@@ -1,11 +1,11 @@
 ---
-- name: Relocate Docker and containerd to /mnt/docker-data
+- name: Relocate Docker and containerd to /srv
   hosts: docker_hosts
   become: true
   gather_facts: true
 
   vars:
-    data_root_mount_point: /mnt/docker-data
+    data_root_mount_point: /srv # Old standard /mnt/docker-data
     docker_data_root: "{{ data_root_mount_point }}/docker"
     containerd_data_root: "{{ data_root_mount_point }}/containerd"
 
@@ -19,14 +19,14 @@
         state: restarted
 
   tasks:
-    - name: Verify new mount exists
+    - name: Verify /srv mount exists and is mounted
       ansible.builtin.stat:
         path: "{{ data_root_mount_point }}"
       register: dockerdata_mount
 
     - name: Fail if {{ data_root_mount_point }} does not exist
       ansible.builtin.fail:
-        msg: "{{ data_root_mount_point }} does not exist. Mount the disk/volume first (e.g. via fstab/LXC mount) and rerun."
+        msg: "{{ data_root_mount_point }} does not exist. Mount the disk/volume first and rerun."
       when: not dockerdata_mount.stat.exists
 
     - name: Ensure docker data-root directory exists
@@ -65,12 +65,13 @@
         follow: false
       register: varlib_docker
 
-    - name: Rsync entire Docker root to new location (Option B)
+    - name: Rsync entire Docker root to new location
       ansible.builtin.command:
         cmd: "rsync -aP /var/lib/docker/ {{ docker_data_root }}/"
       when:
         - varlib_docker.stat.exists
         - varlib_docker.stat.isdir
+        - not varlib_docker.stat.islnk
       changed_when: true
 
     - name: Move old /var/lib/docker aside as backup
@@ -81,6 +82,7 @@
       when:
         - varlib_docker.stat.exists
         - varlib_docker.stat.isdir
+        - not varlib_docker.stat.islnk
       changed_when: true
 
     - name: Create symlink /var/lib/docker -> new docker root
@@ -90,7 +92,15 @@
         state: link
         force: true
 
-    - name: Configure Docker daemon.json to use new data-root
+    - name: Ensure /etc/docker directory exists
+      ansible.builtin.file:
+        path: /etc/docker
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Configure Docker daemon.json to use new data-root and log rotation
       ansible.builtin.copy:
         dest: /etc/docker/daemon.json
         owner: root
@@ -98,11 +108,16 @@
         mode: '0644'
         content: |
           {
-            "data-root": "{{ docker_data_root }}"
+            "data-root": "{{ docker_data_root }}",
+            "log-driver": "json-file",
+            "log-opts": {
+              "max-size": "10m",
+              "max-file": "3"
+            }
           }
       notify: Restart docker
 
-    # --- Migrate containerd (/var/lib/containerd -> /mnt/docker-data/containerd) ---
+    # --- Migrate containerd (/var/lib/containerd -> /srv/containerd) ---
     - name: Stat /var/lib/containerd
       ansible.builtin.stat:
         path: /var/lib/containerd
@@ -114,7 +129,7 @@
         cmd: "cp -ax /var/lib/containerd/. {{ containerd_data_root }}/"
       when:
         - varlib_containerd.stat.exists
-        - varlib_containerd.stat.islnk is defined
+        - varlib_containerd.stat.isdir
         - not varlib_containerd.stat.islnk
       changed_when: true
 
@@ -125,7 +140,7 @@
         creates: /var/lib/containerd_old
       when:
         - varlib_containerd.stat.exists
-        - varlib_containerd.stat.islnk is defined
+        - varlib_containerd.stat.isdir
         - not varlib_containerd.stat.islnk
       changed_when: true
 
