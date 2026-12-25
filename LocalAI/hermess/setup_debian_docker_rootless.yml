@@ -1,0 +1,172 @@
+---
+- name: Konfiguracja Debiana 13 pod Docker Engine (Rootless) na /srv
+  hosts: hermes
+  become: true
+
+  vars:
+    data_disk: "/dev/sdb"           # Drugi dysk 64 GB (scsi1)
+    mount_point: "/srv"
+    docker_user: "dockeruser"       # Użytkownik non-root dla Dockera
+    docker_data_dir: "/srv/docker"  # Katalog na wolumeny/obrazy (data-root)
+    stacks_dir: "/srv/stacks"       # Katalog na pliki docker-compose.yml
+
+  tasks:
+    # 1. Przygotowanie dysku 64 GB pod /srv
+    - name: Upewnij się, że system plików ext4 istnieje na {{ data_disk }}
+      community.general.filesystem:
+        fstype: ext4
+        dev: "{{ data_disk }}"
+        force: false
+
+    - name: Utwórz katalog {{ mount_point }}
+      ansible.builtin.file:
+        path: "{{ mount_point }}"
+        state: directory
+        mode: "0755"
+
+    - name: Zamontuj {{ data_disk }} pod {{ mount_point }} i dodaj do /etc/fstab
+      ansible.posix.mount:
+        path: "{{ mount_point }}"
+        src: "{{ data_disk }}"
+        fstype: ext4
+        opts: defaults,noatime,discard
+        state: mounted
+
+    # 2. Pakiety bazowe i zależności dla Docker Rootless
+    - name: Zainstaluj podstawowe pakiety oraz QEMU Guest Agent
+      ansible.builtin.apt:
+        name:
+          - qemu-guest-agent
+          - curl
+          - ca-certificates
+          - gnupg
+          - uidmap
+          - dbus-user-session
+          - fuse-overlayfs
+          - slirp4netns
+        state: present
+        update_cache: true
+
+    - name: Upewnij się, że qemu-guest-agent działa
+      ansible.builtin.service:
+        name: qemu-guest-agent
+        state: started
+        enabled: true
+
+    # 3. Utworzenie użytkownika non-root (z subuid/subgid)
+    - name: Utwórz użytkownika {{ docker_user }}
+      ansible.builtin.user:
+        name: "{{ docker_user }}"
+        shell: /bin/bash
+        create_home: true
+        state: present
+
+    - name: Włącz loginctl linger dla {{ docker_user }} (start usług bez aktywnego SSH)
+      ansible.builtin.command: "loginctl enable-linger {{ docker_user }}"
+      args:
+        creates: "/var/lib/systemd/linger/{{ docker_user }}"
+
+    - name: Utwórz katalogi robocze na /srv dla {{ docker_user }}
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0755"
+      loop:
+        - "{{ docker_data_dir }}"
+        - "{{ stacks_dir }}"
+
+    # 4. Instalacja oficjalnego repozytorium Dockera
+    - name: Pobierz klucz GPG Dockera
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Dodaj repozytorium Dockera (Debian)
+      ansible.builtin.apt_repository:
+        repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian {{ ansible_distribution_release }} stable"
+        filename: docker
+        state: present
+
+    - name: Zainstaluj Docker Engine oraz narzędzia Rootless
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+          - docker-ce-rootless-extras
+        state: present
+        update_cache: true
+
+    # 5. Wyłączenie domyślnego Dockera jako root
+    - name: Zatrzymaj i wyłącz systemowy daemon Dockera (root)
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop:
+        - docker.service
+        - docker.socket
+      ignore_errors: true
+
+    # 6. Konfiguracja Docker Rootless i przeniesienie data-root do /srv/docker
+    - name: Utwórz katalog konfiguracyjny ~/.config/docker dla {{ docker_user }}
+      ansible.builtin.file:
+        path: "/home/{{ docker_user }}/.config/docker"
+        state: directory
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0700"
+
+    - name: Zapisz daemon.json przekierowujący data-root na {{ docker_data_dir }}
+      ansible.builtin.copy:
+        dest: "/home/{{ docker_user }}/.config/docker/daemon.json"
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: "0644"
+        content: |
+          {
+            "data-root": "{{ docker_data_dir }}",
+            "storage-driver": "fuse-overlayfs",
+            "log-driver": "json-file",
+            "log-opts": {
+              "max-size": "10m",
+              "max-file": "3"
+            }
+          }
+
+    - name: Pobierz UID użytkownika {{ docker_user }}
+      ansible.builtin.command: "id -u {{ docker_user }}"
+      register: docker_uid
+      changed_when: false
+
+    - name: Zainstaluj i uruchom Docker Rootless jako {{ docker_user }}
+      become: true
+      become_user: "{{ docker_user }}"
+      ansible.builtin.shell: |
+        export XDG_RUNTIME_DIR=/run/user/{{ docker_uid.stdout }}
+        export PATH=/usr/bin:$PATH
+        dockerd-rootless-setuptool.sh install
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ docker_uid.stdout }}"
+      args:
+        creates: "/home/{{ docker_user }}/.config/systemd/user/docker.service"
+
+    - name: Dodaj zmienne środowiskowe Dockera do .bashrc użytkownika {{ docker_user }}
+      ansible.builtin.blockinfile:
+        path: "/home/{{ docker_user }}/.bashrc"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - DOCKER ROOTLESS"
+        block: |
+          export XDG_RUNTIME_DIR=/run/user/{{ docker_uid.stdout }}
+          export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+
+    - name: Pozwól na bindowanie portów <1024 dla rootless (opcjonalne, np. 80/443 dla reverse proxy)
+      ansible.posix.sysctl:
+        name: net.ipv4.ip_unprivileged_port_start
+        value: "80"
+        state: present
+        reload: true
