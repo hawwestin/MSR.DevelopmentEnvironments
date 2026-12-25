@@ -1,17 +1,17 @@
 ---
-- name: Utworzenie VM w Proxmox VE (Hermes / Debian 13.8)
+- name: Creation of VM in Proxmox VE (Hermes / Debian 13.8)
   hosts: localhost
   gather_facts: false
 
   vars:
-    # Dane dostępowe do API Proxmoxa (najlepiej trzymać w Ansible Vault lub .env)
+    # Proxmox API access data (best kept in Ansible Vault or .env)
     proxmox_api_host: "opti3050.local"   # lub adres IP węzła
     proxmox_api_user: "root@pam"
     proxmox_api_token_id: "ansible"
     proxmox_api_token_secret: "{{ lookup('env', 'PROXMOX_TOKEN_SECRET') }}"
     proxmox_validate_certs: false
 
-    # Zmienne specyficzne dla VM (łatwe do nadpisania przez -e lub inventory)
+    # VM specific variables (easy to override via -e or inventory)
     vm_node: "opti3050"
     vm_id: 112
     vm_name: "Hermes"
@@ -23,7 +23,7 @@
     vm_iso_file: "debian-13.8.0-amd64-DVD-1.iso"
     vm_ostype: "l26"
 
-    # Zasoby (CPU / RAM)
+    # Resources (CPU / RAM)
     vm_sockets: 1
     vm_cores: 4
     vm_numa: 0
@@ -32,17 +32,17 @@
     vm_memory_mb: 4096
     vm_balloon_mb: 2048
 
-    # Dyski
+    # Disks
     vm_disk_storage: "local-zfs"
     vm_scsi0_size_gb: 32
     vm_scsi1_size_gb: 64
 
-    # Sieć
+    # Network
     vm_net_bridge: "HomeLab"
     vm_net_firewall: 1
 
   tasks:
-    - name: Stwórz maszynę wirtualną {{ vm_name }} (ID {{ vm_id }})
+    - name: Create virtual machine {{ vm_name }} (ID {{ vm_id }})
       community.general.proxmox_kvm:
         api_host: "{{ proxmox_api_host }}"
         api_user: "{{ proxmox_api_user }}"
@@ -70,12 +70,12 @@
         vga: "serial0"
         agent: "enabled=1"
 
-        # Napęd ISO
+        # ISO Drive
         ide:
           ide2: "{{ vm_iso_storage }}:iso/{{ vm_iso_file }},media=cdrom"
         boot: "order=scsi0;ide2"
 
-        # Dyski SCSI
+        # SCSI Disks
         scsi:
           scsi0: "{{ vm_disk_storage }}:{{ vm_scsi0_size_gb }},discard=on,ssd=on,iothread=on"
           scsi1: "{{ vm_disk_storage }}:{{ vm_scsi1_size_gb }},discard=on,ssd=on,iothread=on"
@@ -88,11 +88,11 @@
         memory: "{{ vm_memory_mb }}"
         balloon: "{{ vm_balloon_mb }}"
 
-        # Sieć
+        # Network
         net:
           net0: "virtio,bridge={{ vm_net_bridge }},firewall={{ vm_net_firewall }}"
 
-    - name: Dodaj VM do zasobów HA (opcjonalnie)
+    - name: Add VM to HA resources (optional)
       ansible.builtin.command: >
         ha-manager add vm:{{ vm_id }} --state started --max_restart 2 --max_relocate 1
       delegate_to: "{{ vm_node }}"
