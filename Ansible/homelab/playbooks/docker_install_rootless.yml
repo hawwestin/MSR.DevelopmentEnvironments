@@ -1,0 +1,180 @@
+---
+- name: Provision Docker Rootless on docker_hosts (/srv data-root)
+  hosts: docker_hosts
+  become: true
+  gather_facts: true
+
+  vars:
+    docker_user: "dockeruser"
+    docker_data_root: "/srv/docker-rootless"
+    docker_stacks_dir: "/srv/stacks"
+
+  tasks:
+    # --- 1. Czyszczenie i zależności (Twoja dotychczasowa logika + pakiety rootless) ---
+    - name: Remove stale Docker apt repository files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/docker.list
+        - /etc/apt/sources.list.d/download_docker_com_linux_debian.list
+
+    - name: Install Docker and Rootless prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+          - uidmap
+          - dbus-user-session
+          - fuse-overlayfs
+          - slirp4netns
+        state: present
+        update_cache: true
+
+    # --- 2. Klucz GPG i repozytorium Dockera ---
+    - name: Ensure Docker apt keyring directory exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+
+    - name: Add Docker GPG apt key
+      ansible.builtin.get_url:
+        url: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg"
+        dest: /etc/apt/keyrings/docker.asc
+        mode: '0644'
+      register: docker_gpg_key
+
+    - name: Dearmor Docker GPG key
+      ansible.builtin.command: >
+        gpg --dearmor -o /etc/apt/keyrings/docker.gpg /etc/apt/keyrings/docker.asc
+      args:
+        creates: /etc/apt/keyrings/docker.gpg
+      when: docker_gpg_key.changed
+
+    - name: Add Docker apt repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch={{ ansible_facts['architecture'] }} signed-by=/etc/apt/keyrings/docker.gpg]
+          https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }} {{ ansible_facts['distribution_release'] }} stable
+        state: present
+        filename: docker
+
+    # --- 3. Instalacja pakietów Dockera (+ docker-ce-rootless-extras) ---
+    - name: Install Docker Engine, Compose plugin and Rootless extras
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+          - docker-ce-rootless-extras
+        state: present
+        update_cache: true
+
+    # --- 4. Wyłączenie systemowego demona Dockera (root) ---
+    - name: Disable and stop system-wide Docker daemon (root)
+      ansible.builtin.service:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop:
+        - docker.service
+        - docker.socket
+      failed_when: false
+
+    # --- 5. Konfiguracja użytkownika non-root i katalogów na /srv ---
+    - name: Ensure {{ docker_user }} exists
+      ansible.builtin.user:
+        name: "{{ docker_user }}"
+        shell: /bin/bash
+        create_home: true
+        state: present
+
+    - name: Enable loginctl linger for {{ docker_user }}
+      ansible.builtin.command: "loginctl enable-linger {{ docker_user }}"
+      args:
+        creates: "/var/lib/systemd/linger/{{ docker_user }}"
+
+    - name: Ensure {{ docker_data_root }} and {{ docker_stacks_dir }} exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: '0755'
+      loop:
+        - "{{ docker_data_root }}"
+        - "{{ docker_stacks_dir }}"
+
+    # --- 6. Konfiguracja daemon.json (data-root na /srv + rotacja logów) ---
+    - name: Ensure ~/.config/docker exists for {{ docker_user }}
+      ansible.builtin.file:
+        path: "/home/{{ docker_user }}/.config/docker"
+        state: directory
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: '0700'
+
+    - name: Configure Rootless daemon.json
+      ansible.builtin.copy:
+        dest: "/home/{{ docker_user }}/.config/docker/daemon.json"
+        owner: "{{ docker_user }}"
+        group: "{{ docker_user }}"
+        mode: '0644'
+        content: |
+          {
+            "data-root": "{{ docker_data_root }}",
+            "storage-driver": "fuse-overlayfs",
+            "log-driver": "json-file",
+            "log-opts": {
+              "max-size": "10m",
+              "max-file": "3"
+            }
+          }
+
+    # --- 7. Bootstrap Docker Rootless ---
+    - name: Get UID of {{ docker_user }}
+      ansible.builtin.command: "id -u {{ docker_user }}"
+      register: docker_uid
+      changed_when: false
+
+    - name: Run dockerd-rootless-setuptool.sh install as {{ docker_user }}
+      become: true
+      become_user: "{{ docker_user }}"
+      ansible.builtin.shell: |
+        export XDG_RUNTIME_DIR=/run/user/{{ docker_uid.stdout }}
+        export PATH=/usr/bin:$PATH
+        dockerd-rootless-setuptool.sh install
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ docker_uid.stdout }}"
+      args:
+        creates: "/home/{{ docker_user }}/.config/systemd/user/docker.service"
+
+    - name: Add Docker Rootless environment variables to .bashrc
+      ansible.builtin.blockinfile:
+        path: "/home/{{ docker_user }}/.bashrc"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - DOCKER ROOTLESS"
+        block: |
+          export XDG_RUNTIME_DIR=/run/user/{{ docker_uid.stdout }}
+          export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+
+    # --- 8. Weryfikacja ---
+    - name: Verify Docker Compose and Root Dir as {{ docker_user }}
+      become: true
+      become_user: "{{ docker_user }}"
+      ansible.builtin.command: docker info --format '{{ "{{" }}.DockerRootDir{{ "}}" }}'
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ docker_uid.stdout }}"
+        DOCKER_HOST: "unix:///run/user/{{ docker_uid.stdout }}/docker.sock"
+      register: docker_root_check
+      changed_when: false
+
+    - name: Assert Docker Root Dir points to {{ docker_data_root }}
+      ansible.builtin.assert:
+        that:
+          - docker_root_check.stdout == docker_data_root
+        fail_msg: "Expected DockerRootDir {{ docker_data_root }}, got {{ docker_root_check.stdout }}"
