@@ -6,10 +6,24 @@
 
   vars:
     docker_user: "dockeruser"
-    docker_data_root: "/srv/docker-rootless"
-    docker_stacks_dir: "/srv/stacks"
+    data_mount_point: "/srv"
+    docker_data_root: "{{ data_mount_point }}/docker-rootless"
+    docker_stacks_dir: "{{ data_mount_point }}/stacks"
+    # Domyślnie zostawiamy standard Linuxa (1024).
+    # Nadpisuj w host_vars/<host>.yml tylko tam, gdzie potrzebujesz niższych portów (np. 80 lub 53).
+    docker_unprivileged_port_start: 1024
 
   tasks:
+    - name: Verify {{ data_mount_point }} exists
+      ansible.builtin.stat:
+        path: "{{ data_mount_point }}"
+      register: srv_stat
+
+    - name: Fail if {{ data_mount_point }} does not exist
+      ansible.builtin.fail:
+        msg: "{{ data_mount_point }} does not exist. Ensure the data disk is mounted before running this playbook."
+      when: not srv_stat.stat.exists or not srv_stat.stat.isdir
+
     # --- 1. Cleanup and dependencies (previous install Root logic + rootless packages) ---
     - name: Remove stale Docker apt repository files
       ansible.builtin.file:
@@ -19,6 +33,7 @@
         - /etc/apt/sources.list.d/docker.list
         - /etc/apt/sources.list.d/download_docker_com_linux_debian.list
 
+    # 2. Basic packages and dependencies for Docker Rootless
     - name: Install Docker and Rootless prerequisites
       ansible.builtin.apt:
         name:
@@ -40,6 +55,7 @@
         state: directory
         mode: '0755'
 
+    # --- 2.1. Installing official Docker repository ---
     - name: Add Docker GPG apt key
       ansible.builtin.get_url:
         url: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg"
@@ -162,7 +178,16 @@
           export XDG_RUNTIME_DIR=/run/user/{{ docker_uid.stdout }}
           export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
 
-    # --- 8. Verification ---
+    # --- 8. Opcjonalne bindowanie niskich portów (z host_vars) ---
+    - name: Configure unprivileged port start if customized in host_vars
+      ansible.posix.sysctl:
+        name: net.ipv4.ip_unprivileged_port_start
+        value: "{{ docker_unprivileged_port_start | string }}"
+        state: present
+        reload: true
+      when: docker_unprivileged_port_start | int < 1024
+
+    # --- 9. Verification ---
     - name: Verify Docker Compose and Root Dir as {{ docker_user }}
       become: true
       become_user: "{{ docker_user }}"

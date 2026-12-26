@@ -8,7 +8,7 @@
     mount_point: "/srv"
     docker_user: "dockeruser"       # Non-root user for Docker
     docker_data_dir: "/srv/docker"  # Directory for volumes/images (data-root)
-    stacks_dir: "/srv/stacks"       # Directory for docker-compose.yml files
+    docker_stacks_dir: "/srv/stacks"       # Directory for docker-compose.yml files
 
   tasks:
     # 1. Preparing 64 GB disk for /srv
@@ -75,7 +75,7 @@
         mode: "0755"
       loop:
         - "{{ docker_data_dir }}"
-        - "{{ stacks_dir }}"
+        - "{{ docker_stacks_dir }}"
 
     # 4. Installing official Docker repository
     - name: Download Docker GPG key
@@ -106,8 +106,8 @@
     - name: Stop and disable system Docker daemon (root)
       ansible.builtin.service:
         name: "{{ item }}"
-        state: stopped
         enabled: false
+        state: stopped
       loop:
         - docker.service
         - docker.socket
