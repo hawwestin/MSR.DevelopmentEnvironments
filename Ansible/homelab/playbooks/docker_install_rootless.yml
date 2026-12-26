@@ -10,7 +10,7 @@
     docker_stacks_dir: "/srv/stacks"
 
   tasks:
-    # --- 1. Czyszczenie i zależności (Twoja dotychczasowa logika + pakiety rootless) ---
+    # --- 1. Cleanup and dependencies (previous install Root logic + rootless packages) ---
     - name: Remove stale Docker apt repository files
       ansible.builtin.file:
         path: "{{ item }}"
@@ -33,7 +33,7 @@
         state: present
         update_cache: true
 
-    # --- 2. Klucz GPG i repozytorium Dockera ---
+    # --- 2. GPG Key and Docker repository ---
     - name: Ensure Docker apt keyring directory exists
       ansible.builtin.file:
         path: /etc/apt/keyrings
@@ -62,7 +62,7 @@
         state: present
         filename: docker
 
-    # --- 3. Instalacja pakietów Dockera (+ docker-ce-rootless-extras) ---
+    # --- 3. Installation of Docker packages (+ docker-ce-rootless-extras) ---
     - name: Install Docker Engine, Compose plugin and Rootless extras
       ansible.builtin.apt:
         name:
@@ -75,7 +75,7 @@
         state: present
         update_cache: true
 
-    # --- 4. Wyłączenie systemowego demona Dockera (root) ---
+    # --- 4. Disabling system Docker daemon (root) ---
     - name: Disable and stop system-wide Docker daemon (root)
       ansible.builtin.service:
         name: "{{ item }}"
@@ -86,7 +86,7 @@
         - docker.socket
       failed_when: false
 
-    # --- 5. Konfiguracja użytkownika non-root i katalogów na /srv ---
+    # --- 5. Non-root user and /srv directory configuration ---
     - name: Ensure {{ docker_user }} exists
       ansible.builtin.user:
         name: "{{ docker_user }}"
@@ -110,7 +110,7 @@
         - "{{ docker_data_root }}"
         - "{{ docker_stacks_dir }}"
 
-    # --- 6. Konfiguracja daemon.json (data-root na /srv + rotacja logów) ---
+    # --- 6. daemon.json configuration (data-root on /srv + log rotation) ---
     - name: Ensure ~/.config/docker exists for {{ docker_user }}
       ansible.builtin.file:
         path: "/home/{{ docker_user }}/.config/docker"
@@ -136,7 +136,7 @@
             }
           }
 
-    # --- 7. Bootstrap Docker Rootless ---
+    # --- 7. Docker Rootless Bootstrap ---
     - name: Get UID of {{ docker_user }}
       ansible.builtin.command: "id -u {{ docker_user }}"
       register: docker_uid
@@ -162,7 +162,7 @@
           export XDG_RUNTIME_DIR=/run/user/{{ docker_uid.stdout }}
           export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
 
-    # --- 8. Weryfikacja ---
+    # --- 8. Verification ---
     - name: Verify Docker Compose and Root Dir as {{ docker_user }}
       become: true
       become_user: "{{ docker_user }}"
